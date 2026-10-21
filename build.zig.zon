@@ -3,7 +3,7 @@
 .{
     .name = .fluxion_jobs,
     .version = "0.1.0",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.0",
     .fingerprint = 0xe5f271c1b181414,
     .dependencies = .{
         .fluxion_id = .{

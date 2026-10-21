@@ -50,9 +50,9 @@ const Jobs = @This();
 /// Whether this target can run worker threads at all. False for a wasm
 /// module without shared memory, and for `-fsingle-threaded` builds; the
 /// scheduler still works there, with `workers = 0` whatever was asked for.
-pub const threads_available = !builtin.single_threaded and switch (builtin.os.tag) {
+pub const threads_available = !builtin.single_threaded and switch (builtin.target.os.tag) {
     .freestanding, .other, .uefi => false,
-    .wasi, .emscripten => std.Target.wasm.featureSetHas(builtin.cpu.features, .atomics),
+    .wasi, .emscripten => std.Target.wasm.featureSetHas(builtin.target.cpu.features, .atomics),
     else => true,
 };
 

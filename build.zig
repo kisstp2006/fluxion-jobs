@@ -40,7 +40,7 @@ pub fn build(b: *std.Build) void {
 
     const run_example = b.addRunArtifact(example);
     run_example.step.dependOn(b.getInstallStep());
-    if (b.args) |args| run_example.addArgs(args);
+    run_example.addPassthruArgs();
     b.step("example", "Build and run the demo program").dependOn(&run_example.step);
 
     const example_tests = b.addTest(.{ .name = "fluxion-jobs-demo-tests", .root_module = example_mod });
@@ -52,11 +52,11 @@ pub fn build(b: *std.Build) void {
     // callback runs the jobs. Built for wasm32-freestanding whatever
     // -Dtarget says, because that is the only target a browser loads.
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
-    const wasm_ident = b.dependency("fluxion_id", .{ .target = wasm_target, .optimize = .ReleaseSmall });
+    const wasm_ident = b.dependency("fluxion_id", .{ .target = wasm_target, .optimize = .small });
     const wasm_mod = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = wasm_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
         .imports = &.{
             .{ .name = "fluxion_id", .module = wasm_ident.module("fluxion_id") },
         },
@@ -64,7 +64,7 @@ pub fn build(b: *std.Build) void {
     const web_mod = b.createModule(.{
         .root_source_file = b.path("examples/web.zig"),
         .target = wasm_target,
-        .optimize = .ReleaseSmall,
+        .optimize = .small,
         .imports = &.{.{ .name = "fluxion_jobs", .module = wasm_mod }},
     });
     const web = b.addExecutable(.{ .name = "fluxion-jobs-web", .root_module = web_mod });
