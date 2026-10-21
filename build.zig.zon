@@ -2,7 +2,7 @@
 
 .{
     .name = .fluxion_jobs,
-    .version = "0.2.0",
+    .version = "0.2.1",
     .minimum_zig_version = "0.17.0",
     .fingerprint = 0xe5f271c1b181414,
     .dependencies = .{
