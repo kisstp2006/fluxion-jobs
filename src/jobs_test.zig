@@ -287,3 +287,90 @@ test "the arguments are copied, so the caller's copy may go" {
         try testing.expectEqual(@as(u32, 7), out[1]);
     }
 }
+
+// -------------------------------------------------------------------------
+// Over the C core
+// -------------------------------------------------------------------------
+
+test "one slot, reused as fast as it is given back" {
+    for (modes) |mode| {
+        var jobs: Jobs = try .init(gpa, .{ .io = mode.io, .workers = mode.workers, .capacity = 1 });
+        defer jobs.deinit();
+
+        // A job seen done must have its slot free for the very next spawn,
+        // whichever thread finished it.
+        var counter: std.atomic.Value(u32) = .init(0);
+        for (0..2000) |_| {
+            const h = try jobs.spawn(addOne, .{&counter});
+            jobs.wait(h);
+        }
+        try testing.expectEqual(@as(u32, 2000), counter.load(.monotonic));
+    }
+}
+
+test "the arguments may take the whole payload" {
+    for (modes) |mode| {
+        var jobs: Jobs = try .init(gpa, mode);
+        defer jobs.deinit();
+
+        const Sum = struct {
+            fn run(out: *u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64) void {
+                out.* = a + b + c + d + e + f + g;
+            }
+        };
+        var out: u64 = 0;
+        var v: [7]u64 = .{ 1, 2, 3, 4, 5, 6, 7 };
+        _ = &v;
+        const args = .{ &out, v[0], v[1], v[2], v[3], v[4], v[5], v[6] };
+        comptime std.debug.assert(@sizeOf(@TypeOf(args)) == Jobs.payload_len);
+        jobs.wait(try jobs.spawn(Sum.run, args));
+        try testing.expectEqual(@as(u64, 28), out);
+    }
+}
+
+test "many threads waiting on the same jobs" {
+    if (!Jobs.threads_available) return error.SkipZigTest;
+    var jobs: Jobs = try .init(gpa, .{ .io = testing.io, .workers = .{ .count = 2 } });
+    defer jobs.deinit();
+
+    var counter: std.atomic.Value(u32) = .init(0);
+    var handles: [64]Jobs.Handle = undefined;
+    for (&handles) |*h| h.* = try jobs.spawn(addOne, .{&counter});
+
+    const Waiter = struct {
+        fn run(js: *Jobs, hs: []const Jobs.Handle) void {
+            for (hs) |h| js.wait(h);
+        }
+    };
+    var threads: [4]std.Thread = undefined;
+    for (&threads) |*t| t.* = try std.Thread.spawn(.{}, Waiter.run, .{ &jobs, &handles });
+    for (threads) |t| t.join();
+    for (handles) |h| try testing.expect(jobs.isDone(h));
+    try testing.expectEqual(@as(u32, 64), counter.load(.monotonic));
+}
+
+test "forEach chunks are at most the grain, and every index is covered once" {
+    for (modes) |mode| {
+        var jobs: Jobs = try .init(gpa, mode);
+        defer jobs.deinit();
+
+        const Check = struct {
+            hits: []std.atomic.Value(u32),
+            too_big: std.atomic.Value(u32) = .init(0),
+            fn run(self: *@This(), begin: usize, stop: usize) void {
+                if (stop <= begin or stop - begin > 33) _ = self.too_big.fetchAdd(1, .monotonic);
+                for (self.hits[begin..stop]) |*h| _ = h.fetchAdd(1, .monotonic);
+            }
+        };
+        const hits = try gpa.alloc(std.atomic.Value(u32), 5000);
+        defer gpa.free(hits);
+        for (hits) |*h| h.* = .init(0);
+        var check: Check = .{ .hits = hits };
+        try parallel.forEach(&jobs, hits.len, 33, &check, Check.run);
+        for (hits) |h| try testing.expectEqual(@as(u32, 1), h.load(.monotonic));
+        try testing.expectEqual(@as(u32, 0), check.too_big.load(.monotonic));
+        // One chunk, and a grain of zero (as one).
+        try parallel.forEach(&jobs, 10, 100, &check, Check.run);
+        try parallel.forEach(&jobs, 3, 0, &check, Check.run);
+    }
+}

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Fluxion.Jobs</PackageId>
+    <Version>0.3.0</Version>
+    <Description>C# API for the Fluxion Jobs C core: a job scheduler with dependencies, fork and join, and workers that the caller may do without.</Description>
+    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/runtimes</FluxionJobsRuntimeDir>
+    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(FluxionJobsRuntimeDir)/$(RuntimeIdentifier)/native')">$(FluxionJobsRuntimeDir)/$(RuntimeIdentifier)/native</FluxionJobsNativeDir>
+    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../zig-out/bin</FluxionJobsNativeDir>
+    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/lib</FluxionJobsNativeDir>
+    <!-- A relative one is where the build was started from, as `zig build test-managed` passes it. -->
+    <_FluxionJobsNativeDir>$(FluxionJobsNativeDir)</_FluxionJobsNativeDir>
+    <_FluxionJobsNativeDir Condition="!$([System.IO.Path]::IsPathRooted('$(FluxionJobsNativeDir)'))">$([System.IO.Path]::Combine('$(MSBuildStartupDirectory)', '$(FluxionJobsNativeDir)'))</_FluxionJobsNativeDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Condition="'$(TargetPlatformIdentifier)' != 'android'" Include="$(_FluxionJobsNativeDir)/*fluxion_jobs.so;$(_FluxionJobsNativeDir)/*fluxion_jobs.dylib;$(_FluxionJobsNativeDir)/*fluxion_jobs.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="buildTransitive/Fluxion.Jobs.targets" Pack="true" PackagePath="buildTransitive/Fluxion.Jobs.targets" />
+    <None Include="$(FluxionJobsRuntimeDir)/**/*" Pack="true" PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

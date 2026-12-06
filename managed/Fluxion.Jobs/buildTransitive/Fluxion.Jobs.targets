@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == '' and Exists('$(MSBuildThisFileDirectory)../runtimes')">$(MSBuildThisFileDirectory)../runtimes</FluxionJobsRuntimeDir>
+    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../zig-out/runtimes</FluxionJobsRuntimeDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
+    <AndroidNativeLibrary Include="$(FluxionJobsRuntimeDir)/android-arm64/native/libfluxion_jobs.so" Abi="arm64-v8a" Condition="Exists('$(FluxionJobsRuntimeDir)/android-arm64/native/libfluxion_jobs.so')" />
+    <AndroidNativeLibrary Include="$(FluxionJobsRuntimeDir)/android-arm/native/libfluxion_jobs.so" Abi="armeabi-v7a" Condition="Exists('$(FluxionJobsRuntimeDir)/android-arm/native/libfluxion_jobs.so')" />
+    <AndroidNativeLibrary Include="$(FluxionJobsRuntimeDir)/android-x64/native/libfluxion_jobs.so" Abi="x86_64" Condition="Exists('$(FluxionJobsRuntimeDir)/android-x64/native/libfluxion_jobs.so')" />
+    <AndroidNativeLibrary Include="$(FluxionJobsRuntimeDir)/android-x86/native/libfluxion_jobs.so" Abi="x86" Condition="Exists('$(FluxionJobsRuntimeDir)/android-x86/native/libfluxion_jobs.so')" />
+  </ItemGroup>
+</Project>

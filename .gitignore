@@ -8,6 +8,10 @@ zig-out/
 # What that cache was called before Zig 0.13, in case an older toolchain runs.
 zig-cache/
 
+# What `dotnet build` leaves beside each C# project.
+bin/
+obj/
+
 # Where `zig fetch` puts a dependency's source for this checkout. Derived
 # from the url and hash in build.zig.zon, and re-fetched from those, so it
 # is the package cache rather than anything this repo owns.

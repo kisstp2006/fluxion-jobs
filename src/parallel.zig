@@ -7,20 +7,28 @@
 //! // every particle has been stepped when this returns
 //! ```
 //!
-//! The loop everyone writes by hand: cut a range into chunks, spawn a job per
-//! chunk, wait for them all. With no workers the chunks run on the calling
-//! thread inside the wait, so a browser build takes the same code and spends
-//! the same frame on it - just alone.
+//! The loop everyone writes by hand - cut a range into chunks, spawn a job
+//! per chunk, wait for them all - done once, properly: as many helper jobs
+//! as there are workers to run them, each taking the next chunk until there
+//! are none, and the calling thread taking chunks with them. With no
+//! workers, or a single chunk, the chunks run on the calling thread, in
+//! order, with nothing spawned: a browser build takes the same code and
+//! spends the same frame on it - just alone.
 
 const std = @import("std");
 const Jobs = @import("Jobs.zig");
+const native = @import("native.zig");
 
 /// Call `function(context, begin, end)` for consecutive chunks of `[0, count)`
 /// at most `chunk` long, in parallel, and return when all have run.
 ///
 /// `chunk` is the grain: small enough that the work spreads across the
-/// workers, large enough that the copy and the lock per job are not most of
-/// it. A few hundred particles, a row of pixels, a thousand entities.
+/// workers, large enough that taking a chunk is not most of it. A few
+/// hundred particles, a row of pixels, a thousand entities.
+///
+/// Never fails today: a scheduler with no slot free for a helper has the
+/// caller do the work itself. The error set stays so that callers do not
+/// have to change if that ever stops being true.
 pub fn forEach(
     jobs: *Jobs,
     count: usize,
@@ -29,21 +37,15 @@ pub fn forEach(
     comptime function: fn (@TypeOf(context), usize, usize) void,
 ) Jobs.Error!void {
     if (count == 0) return;
-    const grain = @max(chunk, 1);
-
-    // Handles are kept in batches on the stack, so a range of any size costs
-    // no allocation: spawn a batch, wait for it, spawn the next.
-    var handles: [64]Jobs.Handle = undefined;
-    var begin: usize = 0;
-    while (begin < count) {
-        var spawned: usize = 0;
-        while (spawned < handles.len and begin < count) : (spawned += 1) {
-            const stop = @min(begin + grain, count);
-            handles[spawned] = try jobs.spawn(function, .{ context, begin, stop });
-            begin = stop;
+    const Context = @TypeOf(context);
+    const Shim = struct {
+        fn run(ctx: ?*anyopaque, begin: usize, end: usize) callconv(.c) void {
+            const c: *const Context = @ptrCast(@alignCast(ctx.?));
+            function(c.*, begin, end);
         }
-        for (handles[0..spawned]) |handle| jobs.wait(handle);
-    }
+    };
+    var copy = context;
+    native.fxj_for_each(jobs.core, count, chunk, Shim.run, @ptrCast(&copy));
 }
 
 /// `forEach` over a slice, with the chunk handed over as a slice.

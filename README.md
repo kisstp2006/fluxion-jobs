@@ -1,7 +1,8 @@
 # Fluxion Jobs
 
-Work, handed out and waited for. For Zig 0.17, on every core the machine has
-or on none at all, which is the browser.
+Work, handed out and waited for, on every core the machine has or on none at
+all, which is the browser. A C core, with APIs for Zig 0.17, C# (.NET 10) and
+C3.
 
 | Module | What it is |
 | --- | --- |
@@ -23,8 +24,9 @@ try jobs_lib.parallel.forSlice(&jobs, Particle, particles, 256, step);
 ```
 
 **A job is a function and its arguments, copied into a slot.** Spawning
-allocates nothing: the arguments go into a 64-byte payload in the slot, the
-slot goes onto the ready queue, and a worker takes it from there. Anything
+allocates nothing: the arguments go into a 64-byte payload in the slot (each
+slot is two cache lines, the payload one of them), the slot goes onto the
+ready queue, and a worker takes it from there. Anything
 bigger than the payload is passed by pointer. Past `capacity` jobs in flight,
 `spawn` says `error.TooManyJobs` rather than reaching for the heap in the
 middle of a frame.
@@ -38,13 +40,29 @@ bytes, `none` for "nothing to wait on".
 **Waiting helps.** A thread waiting for a job runs whatever is ready instead
 of sleeping while the queue is not empty, so a frame that waits on its own
 jobs never leaves a core idle - and so the whole thing works with no workers.
+An idle thread spins for a moment (50 us by default) before it sleeps, and is
+woken only for what concerns it: a worker when there is work, a waiter when
+the job it waits on finishes.
+
+**Workers take work in bunches.** An idle worker looks at the queue about
+once a microsecond rather than as fast as it can - every look is a cache line
+taken from the thread filling it - and takes what has piled up, up to
+sixteen jobs, into an inbox of its own that any other idle thread may take
+from. The slots of finished jobs go back sixteen at a time too, onto a stack
+of the worker's that a spawner short of slots takes whole, so `TooManyJobs`
+still means every slot is in use.
 
 **Dependencies are edges, not callbacks.** `spawnAfter` counts the
 dependencies that have not finished and hangs an edge on each; when one
 finishes, it walks its edges and releases whatever they lead to. A dependency
 already done is skipped at spawn time and costs nothing. A cycle can only be
 made by waiting on a job from inside itself, and that is caught as the
-deadlock it is.
+deadlock it is. A job whose finish releases another runs that one next on the
+same thread, without a trip through the queue.
+
+**`forEach` splits the range once.** The caller and up to one helper job per
+worker claim chunks from a shared counter until it runs out; the helpers are
+spawned as one batch, and a helper that finds nothing left returns at once.
 
 ## The browser, by itself
 
@@ -76,14 +94,80 @@ Native, for comparison, on the machine this was written on:
 
 ## What it is not
 
-One queue and one lock. That is the right design up to a few thousand jobs a
-frame and the wrong one after, where per-worker deques and work stealing take
-over. The API does not care which is underneath, so that change is a change
-to one file.
+One shared queue - lock-free, bounded, a slot's index per cell - and the
+workers' inboxes, but no per-worker deques that spawns go to: those need to
+know which thread is spawning, which a C core called from any thread, any
+language and no thread at all cannot know cheaply. The continuation above
+takes most of what they would give a dependency chain. The API does not care
+which is underneath.
 
-No priorities, no affinities, no continuations. A job that needs to run on
-the main thread - a GL call - is a job the main thread runs with `runOne` from
-a queue of its own, which is what `.io = null` on a second scheduler gives you.
+No priorities, no affinities. A job that needs to run on the main thread - a
+GL call - is a job the main thread runs with `runOne` from a queue of its own,
+which is what `.io = null` on a second scheduler gives you.
+
+## From C, from C#, and from C3
+
+The scheduler is the C core's work: `include/fluxion_jobs.h` and
+`native/fluxion_jobs.c`, C11, one translation unit, with Win32 threads on
+Windows, pthreads elsewhere, and nothing at all on wasm. It has no globals:
+everything is in the `fxj_jobs` that `fxj_create` makes, from the allocator
+the caller gives it (malloc where it gives none), in one block. The Zig API
+is a thin layer over it.
+
+```c
+fxj_options o;
+fxj_options_init(&o);              /* auto workers, 4096 jobs, 8192 edges */
+fxj_jobs *jobs;
+if (fxj_create(&o, &jobs) != FXJ_OK) return;
+
+struct decode_args args = {&albedo};
+fxj_handle a, b;
+fxj_spawn(jobs, decode, &args, sizeof args, &a);         /* args copied */
+fxj_spawn_after(jobs, &a, 1, assemble, &args, sizeof args, &b);
+fxj_wait(jobs, b);
+fxj_for_each(jobs, count, 256, step, particles);     /* (ctx, begin, end) */
+fxj_destroy(jobs);                                   /* waits for the rest */
+```
+
+Every call that can fail answers with an `fxj_status`. `workers = 0` with
+`flags = 0` is the single-threaded scheduler: no atomics, no locks, and the
+caller runs everything with `fxj_wait`, `fxj_wait_all` or `fxj_run_up_to`;
+there, a wait that nothing can end is `FXJ_DEADLOCK` instead of a hang.
+
+`zig build native` builds it as a shared library (`fluxion_jobs.dll`,
+`libfluxion_jobs.so`, `.dylib`) and a static one (`fluxion_jobs_static`), with
+the header. The C# binding in `managed/Fluxion.Jobs` loads the shared one:
+
+```csharp
+using Fluxion.Jobs;
+
+using var jobs = new JobScheduler();                  // or new() { Workers = 0 }
+JobHandle a = jobs.Spawn(() => Decode(albedo));
+JobHandle b = jobs.Spawn(() => Assemble(material), a);
+jobs.Wait(b);
+jobs.ForEach(particles.Length, 256, (begin, end) => Step(particles, begin, end));
+
+// No allocation, no GC handle: an unmanaged function and up to 64 bytes.
+jobs.Spawn(&Native.Step, new StepArgs { Particles = p, Count = n });
+```
+
+A job that throws does not take the scheduler down: its exception comes out
+of the next `Wait` or `WaitAll` as an `AggregateException`. A failed call
+throws `JobException`, whose `Status` is the core's.
+
+The C3 module is `c3/fluxion_jobs.c3`, `module fluxion::jobs`, linked against
+the static library; its memory comes from a C3 `Allocator` (`mem` unless
+told), and a status comes back as a fault:
+
+```c3
+jobs::Jobs js = jobs::create()!;
+defer js.destroy();
+
+jobs::Handle a = js.spawn(&decode, (Decode){ &albedo })!;   // fn void(Decode*)
+jobs::Handle b = js.spawn_after({ a }, &assemble, (Assemble){ &material })!;
+js.wait(b)!;
+js.for_each(particles.len, 256, &step, &particles);  // fn void(Particle[]*, usz, usz)
+```
 
 ## Install
 
@@ -125,7 +209,7 @@ nothing of a binary built from it.
 
 ## The tests
 
-Every test runs twice: once with an `Io` and as many workers as the machine
+Every Zig test runs twice: once with an `Io` and as many workers as the machine
 gives, once with neither. The point is that they pass the same way - the order
 jobs run in may differ, what they did may not. A thousand jobs each running
 once, a chain of two hundred dependencies in order, a handle that outlives its
@@ -134,13 +218,30 @@ a job, and a range of ten thousand covered exactly once. The browser build is
 part of `zig build test`, so a change that breaks the no-thread path fails
 here and not in a browser later.
 
+The C API has its own suite, from C (`tests/native_c.c`, also part of `zig
+build test`): every mode - single-threaded, thread-safe without workers, one,
+two and many workers, with and without spinning - and the stress loops, which
+run random dependency graphs from four spawning threads checking that nothing
+starts before what it waits on, nested spawns and `forEach` from inside jobs,
+many threads waiting on the same jobs, schedulers made and destroyed while
+busy, and one slot reused as fast as it is given back. `zig build stress --
+300` runs them optimised for as many rounds as asked; they also pass under
+ThreadSanitizer (Linux). `zig build test-managed` runs the C# binding against
+the shared library, and `zig build test-c3` the C3 module.
+
 ## Build
 
 ```bash
-zig build test        # run the test suite, and build the wasm
-zig build example     # tiles with every core and with none, and a graph
-zig build web         # the browser example into zig-out/web
-zig build docs        # generate API docs into zig-out/docs
+zig build test          # the Zig and C suites, and the wasm build
+zig build test-native   # the C API, from C (the stress loops included)
+zig build stress -- 300 # the stress loops alone, optimised, 300 rounds
+zig build test-managed  # the C# binding, against the shared library (needs the .NET 10 SDK)
+zig build test-c3 -Dc3c=path/to/c3c   # the C3 module
+zig build native        # the shared and static libraries, and the header
+zig build example       # tiles with every core and with none, and a graph
+zig build web           # the browser example into zig-out/web
+zig build bench         # timings; -- --out jobs.json writes them as fluxion-bench-v1
+zig build docs          # generate API docs into zig-out/docs
 ```
 
 ## Licence
