@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
 
     // zig build example
     const example_mod = b.createModule(.{
-        .root_source_file = b.path("examples/demo.zig"),
+        .root_source_file = b.path("Data/Samples/demo.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "fluxion_jobs", .module = mod }},
@@ -48,7 +48,7 @@ pub fn build(b: *std.Build) void {
     const bench_jobs = b.createModule(library(b, target, bench_optimize));
     addCore(b, bench_jobs);
     const bench = b.addExecutable(.{ .name = "fluxion-jobs-bench", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/bench.zig"),
+        .root_source_file = b.path("Tools/Bench/bench.zig"),
         .target = target,
         .optimize = bench_optimize,
         .imports = &.{.{ .name = "fluxion_jobs", .module = bench_jobs }},
@@ -66,7 +66,7 @@ pub fn build(b: *std.Build) void {
     const wasm_mod = b.createModule(library(b, wasm_target, .small));
     addCore(b, wasm_mod);
     const web_mod = b.createModule(.{
-        .root_source_file = b.path("examples/web.zig"),
+        .root_source_file = b.path("Data/Samples/web.zig"),
         .target = wasm_target,
         .optimize = .small,
         .imports = &.{.{ .name = "fluxion_jobs", .module = wasm_mod }},
@@ -79,7 +79,7 @@ pub fn build(b: *std.Build) void {
     web_step.dependOn(&b.addInstallArtifact(web, .{
         .dest_dir = .{ .override = .{ .custom = "web" } },
     }).step);
-    web_step.dependOn(&b.addInstallFile(b.path("examples/web/index.html"), "web/index.html").step);
+    web_step.dependOn(&b.addInstallFile(b.path("Data/Samples/web/index.html"), "web/index.html").step);
 
     // The browser build is part of the test step too: a change that breaks
     // the no-thread path should fail here, not in a browser later.

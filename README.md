@@ -180,6 +180,8 @@ js.for_each(particles.len, 256, &step, &particles);  // fn void(Particle[]*, usz
 | `Code/Foundation/Threading/Managed/` | The C# binding (`Fluxion.Jobs`). |
 | `UnitTests/FoundationTest/Threading/` | The C, C3 and C# tests. |
 | `src/` | The Zig API over the C core, and its tests. |
+| `Tools/Bench/` | The benchmark (`zig build bench`). |
+| `Data/Samples/` | The examples. |
 
 ## Install
 
