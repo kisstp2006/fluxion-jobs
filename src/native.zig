@@ -42,19 +42,19 @@ pub const Options = extern struct {
 
 pub const Core = opaque {};
 
-pub extern fn fxj_abi_version() u32;
-pub extern fn fxj_threads_available() c_int;
-pub extern fn fxj_cpu_count() u32;
-pub extern fn fxj_options_init(options: *Options) void;
-pub extern fn fxj_create(options: *const Options, out: *?*Core) Status;
-pub extern fn fxj_destroy(jobs: ?*Core) void;
-pub extern fn fxj_worker_count(jobs: *const Core) u32;
-pub extern fn fxj_spawn(jobs: *Core, function: Fn, payload: ?*const anyopaque, size: usize, out: ?*Handle) Status;
-pub extern fn fxj_spawn_after(jobs: *Core, after: ?[*]const Handle, after_count: usize, function: Fn, payload: ?*const anyopaque, size: usize, out: ?*Handle) Status;
-pub extern fn fxj_is_done(jobs: *const Core, handle: Handle) c_int;
-pub extern fn fxj_pending(jobs: *const Core) u32;
-pub extern fn fxj_wait(jobs: *Core, handle: Handle) Status;
-pub extern fn fxj_wait_all(jobs: *Core) Status;
-pub extern fn fxj_run_one(jobs: *Core) c_int;
-pub extern fn fxj_run_up_to(jobs: *Core, limit: usize) usize;
-pub extern fn fxj_for_each(jobs: *Core, count: usize, chunk: usize, function: RangeFn, context: ?*anyopaque) void;
+pub extern fn fx_jobs_abi_version() u32;
+pub extern fn fx_jobs_threads_available() c_int;
+pub extern fn fx_jobs_cpu_count() u32;
+pub extern fn fx_jobs_options_init(options: *Options) void;
+pub extern fn fx_jobs_create(options: *const Options, out: *?*Core) Status;
+pub extern fn fx_jobs_destroy(jobs: ?*Core) void;
+pub extern fn fx_jobs_worker_count(jobs: *const Core) u32;
+pub extern fn fx_jobs_spawn(jobs: *Core, function: Fn, payload: ?*const anyopaque, size: usize, out: ?*Handle) Status;
+pub extern fn fx_jobs_spawn_after(jobs: *Core, after: ?[*]const Handle, after_count: usize, function: Fn, payload: ?*const anyopaque, size: usize, out: ?*Handle) Status;
+pub extern fn fx_jobs_is_done(jobs: *const Core, handle: Handle) c_int;
+pub extern fn fx_jobs_pending(jobs: *const Core) u32;
+pub extern fn fx_jobs_wait(jobs: *Core, handle: Handle) Status;
+pub extern fn fx_jobs_wait_all(jobs: *Core) Status;
+pub extern fn fx_jobs_run_one(jobs: *Core) c_int;
+pub extern fn fx_jobs_run_up_to(jobs: *Core, limit: usize) usize;
+pub extern fn fx_jobs_for_each(jobs: *Core, count: usize, chunk: usize, function: RangeFn, context: ?*anyopaque) void;

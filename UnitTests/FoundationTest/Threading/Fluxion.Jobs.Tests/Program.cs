@@ -5,7 +5,7 @@ using Fluxion.Jobs;
 
 int failures = 0;
 
-void Step(string what) { if (Environment.GetEnvironmentVariable("FXJ_TRACE") != null) Console.Error.WriteLine(what); }
+void Step(string what) { if (Environment.GetEnvironmentVariable("FX_JOBS_TRACE") != null) Console.Error.WriteLine(what); }
 
 void True(bool condition, string what)
 {

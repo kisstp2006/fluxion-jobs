@@ -55,7 +55,7 @@ struct CAllocator
 	void* context;
 }
 
-<* fxj_options. Start from `jobs::default_options()`. *>
+<* fx_jobs_options. Start from `jobs::default_options()`. *>
 struct Options
 {
 	<* Worker threads, `WORKERS_AUTO`, or 0: the caller runs the jobs. *>
@@ -77,22 +77,22 @@ struct Options
 
 typedef CJobs = void;
 
-extern fn void fxj_options_init(Options* options);
-extern fn uint fxj_abi_version();
-extern fn CInt fxj_threads_available();
-extern fn uint fxj_cpu_count();
-extern fn CInt fxj_create(Options* options, CJobs** out);
-extern fn void fxj_destroy(CJobs* jobs);
-extern fn uint fxj_worker_count(CJobs* jobs);
-extern fn CInt fxj_spawn(CJobs* jobs, JobFn fn_, void* payload, usz size, Handle* out);
-extern fn CInt fxj_spawn_after(CJobs* jobs, Handle* after, usz after_count, JobFn fn_, void* payload, usz size, Handle* out);
-extern fn CInt fxj_is_done(CJobs* jobs, Handle handle);
-extern fn uint fxj_pending(CJobs* jobs);
-extern fn CInt fxj_wait(CJobs* jobs, Handle handle);
-extern fn CInt fxj_wait_all(CJobs* jobs);
-extern fn CInt fxj_run_one(CJobs* jobs);
-extern fn usz fxj_run_up_to(CJobs* jobs, usz limit);
-extern fn void fxj_for_each(CJobs* jobs, usz count, usz chunk, RangeFn fn_, void* context);
+extern fn void fx_jobs_options_init(Options* options);
+extern fn uint fx_jobs_abi_version();
+extern fn CInt fx_jobs_threads_available();
+extern fn uint fx_jobs_cpu_count();
+extern fn CInt fx_jobs_create(Options* options, CJobs** out);
+extern fn void fx_jobs_destroy(CJobs* jobs);
+extern fn uint fx_jobs_worker_count(CJobs* jobs);
+extern fn CInt fx_jobs_spawn(CJobs* jobs, JobFn fn_, void* payload, usz size, Handle* out);
+extern fn CInt fx_jobs_spawn_after(CJobs* jobs, Handle* after, usz after_count, JobFn fn_, void* payload, usz size, Handle* out);
+extern fn CInt fx_jobs_is_done(CJobs* jobs, Handle handle);
+extern fn uint fx_jobs_pending(CJobs* jobs);
+extern fn CInt fx_jobs_wait(CJobs* jobs, Handle handle);
+extern fn CInt fx_jobs_wait_all(CJobs* jobs);
+extern fn CInt fx_jobs_run_one(CJobs* jobs);
+extern fn usz fx_jobs_run_up_to(CJobs* jobs, usz limit);
+extern fn void fx_jobs_for_each(CJobs* jobs, usz count, usz chunk, RangeFn fn_, void* context);
 
 // ------------------------------------------------------------------ status
 
@@ -107,7 +107,7 @@ excuse
 }
 
 <*
- The excuse for a non-zero fxj_status.
+ The excuse for a non-zero fx_jobs_status.
 *>
 fn fault status_fault(CInt status)
 {
@@ -128,17 +128,17 @@ macro void? check(CInt status) @local
 
 // ------------------------------------------------------------------- C3 API
 
-fn uint abi_version() => fxj_abi_version();
+fn uint abi_version() => fx_jobs_abi_version();
 <* Whether worker threads can run here (not on wasm without threads). *>
-fn bool threads_available() => fxj_threads_available() != 0;
+fn bool threads_available() => fx_jobs_threads_available() != 0;
 <* The CPUs the process may run on. *>
-fn uint cpu_count() => fxj_cpu_count();
+fn uint cpu_count() => fx_jobs_cpu_count();
 
 <* The core's defaults: auto workers, 4096 jobs, 8192 edges, thread-safe, 50 us spin. *>
 fn Options default_options()
 {
 	Options o;
-	fxj_options_init(&o);
+	fx_jobs_options_init(&o);
 	return o;
 }
 
@@ -171,11 +171,11 @@ fn void release(void* context, void* memory, usz size, usz alignment) @local
 *>
 fn Jobs? create(Options options = default_options(), Allocator allocator = mem)
 {
-	if (fxj_abi_version() != ABI_VERSION) return ABI_MISMATCH~;
+	if (fx_jobs_abi_version() != ABI_VERSION) return ABI_MISMATCH~;
 	Allocator* box = alloc::new(allocator, Allocator, allocator);
 	options.allocator = { &allocate, &release, box };
 	CJobs* core;
-	CInt status = fxj_create(&options, &core);
+	CInt status = fx_jobs_create(&options, &core);
 	if (status != 0)
 	{
 		alloc::free(allocator, box);
@@ -190,18 +190,18 @@ fn Jobs? create(Options options = default_options(), Allocator allocator = mem)
 fn void Jobs.destroy(&self)
 {
 	if (!self.core) return;
-	fxj_destroy(self.core);
+	fx_jobs_destroy(self.core);
 	Allocator a = *self.allocator;
 	alloc::free(a, self.allocator);
 	*self = {};
 }
 
 <* Worker threads; the caller's threads are not among them. *>
-fn uint Jobs.worker_count(&self) => fxj_worker_count(self.core);
+fn uint Jobs.worker_count(&self) => fx_jobs_worker_count(self.core);
 <* Jobs spawned and not yet finished. *>
-fn uint Jobs.pending(&self) => fxj_pending(self.core);
+fn uint Jobs.pending(&self) => fx_jobs_pending(self.core);
 <* Whether the job has finished; `NONE` always has. *>
-fn bool Jobs.is_done(&self, Handle handle) => fxj_is_done(self.core, handle) != 0;
+fn bool Jobs.is_done(&self, Handle handle) => fx_jobs_is_done(self.core, handle) != 0;
 
 <*
  Runs `func(payload)` as a job, with a copy of `size` bytes at `payload`.
@@ -211,7 +211,7 @@ fn bool Jobs.is_done(&self, Handle handle) => fxj_is_done(self.core, handle) != 
 fn Handle? Jobs.spawn_raw(&self, JobFn func, void* payload, usz size)
 {
 	Handle h;
-	check(fxj_spawn(self.core, func, payload, size, &h))!;
+	check(fx_jobs_spawn(self.core, func, payload, size, &h))!;
 	return h;
 }
 
@@ -223,7 +223,7 @@ fn Handle? Jobs.spawn_raw(&self, JobFn func, void* payload, usz size)
 fn Handle? Jobs.spawn_after_raw(&self, Handle[] after, JobFn func, void* payload, usz size)
 {
 	Handle h;
-	check(fxj_spawn_after(self.core, after.ptr, after.len, func, payload, size, &h))!;
+	check(fx_jobs_spawn_after(self.core, after.ptr, after.len, func, payload, size, &h))!;
 	return h;
 }
 
@@ -255,19 +255,19 @@ macro Handle? Jobs.spawn_after(&self, Handle[] after, func, args)
 
  @return? DEADLOCK : "Nothing could ever finish it: no workers, not thread-safe, nothing ready"
 *>
-fn void? Jobs.wait(&self, Handle handle) => check(fxj_wait(self.core, handle));
+fn void? Jobs.wait(&self, Handle handle) => check(fx_jobs_wait(self.core, handle));
 
 <*
  Waits for every job spawned so far, running jobs meanwhile.
 
  @return? DEADLOCK
 *>
-fn void? Jobs.wait_all(&self) => check(fxj_wait_all(self.core));
+fn void? Jobs.wait_all(&self) => check(fx_jobs_wait_all(self.core));
 
 <* Runs one ready job on this thread, if there is one. *>
-fn bool Jobs.run_one(&self) => fxj_run_one(self.core) != 0;
+fn bool Jobs.run_one(&self) => fx_jobs_run_one(self.core) != 0;
 <* Runs up to `limit` ready jobs on this thread; returns how many ran. *>
-fn usz Jobs.run_up_to(&self, usz limit) => fxj_run_up_to(self.core, limit);
+fn usz Jobs.run_up_to(&self, usz limit) => fx_jobs_run_up_to(self.core, limit);
 
 <*
  Calls `func(context, begin, end)` over [0, count) in chunks of at most
@@ -277,7 +277,7 @@ fn usz Jobs.run_up_to(&self, usz limit) => fxj_run_up_to(self.core, limit);
 *>
 fn void Jobs.for_each_raw(&self, usz count, usz chunk, RangeFn func, void* context)
 {
-	fxj_for_each(self.core, count, chunk, func, context);
+	fx_jobs_for_each(self.core, count, chunk, func, context);
 }
 
 <*

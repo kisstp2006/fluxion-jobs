@@ -118,7 +118,7 @@ pub fn init(gpa: Allocator, options: Options) Error!Jobs {
 
     const threaded = threads_available and options.io != null;
     var o: native.Options = undefined;
-    native.fxj_options_init(&o);
+    native.fx_jobs_options_init(&o);
     o.workers = if (!threaded) 0 else switch (options.workers) {
         .auto => native.workers_auto,
         .count => |n| n,
@@ -129,7 +129,7 @@ pub fn init(gpa: Allocator, options: Options) Error!Jobs {
     o.allocator = .{ .alloc = allocate, .free = release, .context = box };
 
     var core: ?*native.Core = null;
-    return switch (native.fxj_create(&o, &core)) {
+    return switch (native.fx_jobs_create(&o, &core)) {
         .ok => .{ .core = core.?, .gpa = box },
         // Past what one allocation can hold, which is what this means too.
         else => error.OutOfMemory,
@@ -140,7 +140,7 @@ pub fn init(gpa: Allocator, options: Options) Error!Jobs {
 /// in flight are run to completion first; nothing is dropped.
 pub fn deinit(self: *Jobs) void {
     self.waitAll();
-    native.fxj_destroy(self.core);
+    native.fx_jobs_destroy(self.core);
     const gpa = self.gpa.*;
     gpa.destroy(self.gpa);
     self.* = undefined;
@@ -149,7 +149,7 @@ pub fn deinit(self: *Jobs) void {
 /// How many worker threads there are, or will be once the first job is
 /// spawned. Zero where the caller runs everything.
 pub fn workerCount(self: *const Jobs) usize {
-    return native.fxj_worker_count(self.core);
+    return native.fx_jobs_worker_count(self.core);
 }
 
 // -------------------------------------------------------------------------
@@ -193,7 +193,7 @@ pub fn spawnAfter(
     };
 
     var out: native.Handle = 0;
-    const status = native.fxj_spawn_after(
+    const status = native.fx_jobs_spawn_after(
         self.core,
         @ptrCast(after.ptr),
         after.len,
@@ -217,12 +217,12 @@ pub fn spawnAfter(
 /// Has this job finished? True for `Handle.none` and for any handle whose
 /// slot has moved on since.
 pub fn isDone(self: *Jobs, handle: Handle) bool {
-    return native.fxj_is_done(self.core, handle.toInt()) != 0;
+    return native.fx_jobs_is_done(self.core, handle.toInt()) != 0;
 }
 
 /// How many jobs are spawned and not yet finished.
 pub fn pending(self: *Jobs) u32 {
-    return native.fxj_pending(self.core);
+    return native.fx_jobs_pending(self.core);
 }
 
 /// Block until `handle` is done, running other jobs meanwhile.
@@ -231,7 +231,7 @@ pub fn pending(self: *Jobs) u32 {
 /// - from inside its own function - is a deadlock on any scheduler, and is
 /// caught as one here.
 pub fn wait(self: *Jobs, handle: Handle) void {
-    switch (native.fxj_wait(self.core, handle.toInt())) {
+    switch (native.fx_jobs_wait(self.core, handle.toInt())) {
         .ok => {},
         else => @panic("fluxion-jobs: waiting on a job that can never run - a job waiting on itself, or on one whose dependency waits on it"),
     }
@@ -239,7 +239,7 @@ pub fn wait(self: *Jobs, handle: Handle) void {
 
 /// Block until every job spawned so far is done, running them meanwhile.
 pub fn waitAll(self: *Jobs) void {
-    switch (native.fxj_wait_all(self.core)) {
+    switch (native.fx_jobs_wait_all(self.core)) {
         .ok => {},
         else => @panic("fluxion-jobs: jobs are pending but none can run - a dependency cycle"),
     }
@@ -250,12 +250,12 @@ pub fn waitAll(self: *Jobs) void {
 /// The browser's verb: a frame callback calls `runUpTo` or this, and hands
 /// the rest of the frame back to the page.
 pub fn runOne(self: *Jobs) bool {
-    return native.fxj_run_one(self.core) != 0;
+    return native.fx_jobs_run_one(self.core) != 0;
 }
 
 /// Run up to `limit` ready jobs on this thread. Returns how many ran.
 pub fn runUpTo(self: *Jobs, limit: usize) usize {
-    return native.fxj_run_up_to(self.core, limit);
+    return native.fx_jobs_run_up_to(self.core, limit);
 }
 
 // -------------------------------------------------------------------------

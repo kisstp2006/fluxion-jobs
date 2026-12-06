@@ -110,29 +110,29 @@ which is what `.io = null` on a second scheduler gives you.
 The scheduler is the C core's work: `Code/Foundation/Threading/fluxion_jobs.h` and
 `Code/Foundation/Threading/Implementation/fluxion_jobs.c`, C11, one translation unit, with Win32 threads on
 Windows, pthreads elsewhere, and nothing at all on wasm. It has no globals:
-everything is in the `fxj_jobs` that `fxj_create` makes, from the allocator
+everything is in the `fx_jobs_jobs` that `fx_jobs_create` makes, from the allocator
 the caller gives it (malloc where it gives none), in one block. The Zig API
 is a thin layer over it.
 
 ```c
-fxj_options o;
-fxj_options_init(&o);              /* auto workers, 4096 jobs, 8192 edges */
-fxj_jobs *jobs;
-if (fxj_create(&o, &jobs) != FXJ_OK) return;
+fx_jobs_options o;
+fx_jobs_options_init(&o);              /* auto workers, 4096 jobs, 8192 edges */
+fx_jobs_jobs *jobs;
+if (fx_jobs_create(&o, &jobs) != FX_JOBS_OK) return;
 
 struct decode_args args = {&albedo};
-fxj_handle a, b;
-fxj_spawn(jobs, decode, &args, sizeof args, &a);         /* args copied */
-fxj_spawn_after(jobs, &a, 1, assemble, &args, sizeof args, &b);
-fxj_wait(jobs, b);
-fxj_for_each(jobs, count, 256, step, particles);     /* (ctx, begin, end) */
-fxj_destroy(jobs);                                   /* waits for the rest */
+fx_jobs_handle a, b;
+fx_jobs_spawn(jobs, decode, &args, sizeof args, &a);         /* args copied */
+fx_jobs_spawn_after(jobs, &a, 1, assemble, &args, sizeof args, &b);
+fx_jobs_wait(jobs, b);
+fx_jobs_for_each(jobs, count, 256, step, particles);     /* (ctx, begin, end) */
+fx_jobs_destroy(jobs);                                   /* waits for the rest */
 ```
 
-Every call that can fail answers with an `fxj_status`. `workers = 0` with
+Every call that can fail answers with an `fx_jobs_status`. `workers = 0` with
 `flags = 0` is the single-threaded scheduler: no atomics, no locks, and the
-caller runs everything with `fxj_wait`, `fxj_wait_all` or `fxj_run_up_to`;
-there, a wait that nothing can end is `FXJ_DEADLOCK` instead of a hang.
+caller runs everything with `fx_jobs_wait`, `fx_jobs_wait_all` or `fx_jobs_run_up_to`;
+there, a wait that nothing can end is `FX_JOBS_DEADLOCK` instead of a hang.
 
 `zig build native` builds it as a shared library (`fluxion_jobs.dll`,
 `libfluxion_jobs.so`, `.dylib`) and a static one (`fluxion_jobs_static`), with

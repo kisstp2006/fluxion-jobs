@@ -35,67 +35,67 @@ internal static unsafe partial class Native
         internal Allocator Allocator;
     }
 
-    [LibraryImport(Library, EntryPoint = "fxj_options_init")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_options_init")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void OptionsInit(Options* options);
 
-    [LibraryImport(Library, EntryPoint = "fxj_abi_version")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_abi_version")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial uint AbiVersionOf();
 
-    [LibraryImport(Library, EntryPoint = "fxj_threads_available")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_threads_available")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int ThreadsAvailable();
 
-    [LibraryImport(Library, EntryPoint = "fxj_cpu_count")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_cpu_count")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial uint CpuCount();
 
-    [LibraryImport(Library, EntryPoint = "fxj_create")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_create")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial JobStatus Create(Options* options, void** jobs);
 
-    [LibraryImport(Library, EntryPoint = "fxj_destroy")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_destroy")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void Destroy(void* jobs);
 
-    [LibraryImport(Library, EntryPoint = "fxj_worker_count")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_worker_count")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial uint WorkerCount(void* jobs);
 
-    [LibraryImport(Library, EntryPoint = "fxj_spawn")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_spawn")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial JobStatus Spawn(void* jobs, void* fn, void* payload, nuint size, ulong* handle);
 
-    [LibraryImport(Library, EntryPoint = "fxj_spawn_after")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_spawn_after")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial JobStatus SpawnAfter(void* jobs, ulong* after, nuint afterCount, void* fn, void* payload, nuint size, ulong* handle);
 
-    [LibraryImport(Library, EntryPoint = "fxj_is_done")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_is_done")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int IsDone(void* jobs, ulong handle);
 
-    [LibraryImport(Library, EntryPoint = "fxj_pending")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_pending")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial uint Pending(void* jobs);
 
-    [LibraryImport(Library, EntryPoint = "fxj_wait")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_wait")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial JobStatus Wait(void* jobs, ulong handle);
 
-    [LibraryImport(Library, EntryPoint = "fxj_wait_all")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_wait_all")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial JobStatus WaitAll(void* jobs);
 
-    [LibraryImport(Library, EntryPoint = "fxj_run_one")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_run_one")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int RunOne(void* jobs);
 
-    [LibraryImport(Library, EntryPoint = "fxj_run_up_to")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_run_up_to")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial nuint RunUpTo(void* jobs, nuint limit);
 
-    [LibraryImport(Library, EntryPoint = "fxj_for_each")]
+    [LibraryImport(Library, EntryPoint = "fx_jobs_for_each")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void ForEach(void* jobs, nuint count, nuint chunk, void* fn, void* context);
 

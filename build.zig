@@ -121,7 +121,7 @@ pub fn build(b: *std.Build) void {
     const stress_mod = b.createModule(.{ .target = target, .optimize = bench_optimize, .link_libc = true });
     stress_mod.addIncludePath(b.path("Code/Foundation/Threading"));
     useFoundation(b, stress_mod);
-    stress_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/Threading/native_c.c"), .flags = &(c_flags ++ [_][]const u8{"-DFXJ_STRESS_ONLY"}) });
+    stress_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/Threading/native_c.c"), .flags = &(c_flags ++ [_][]const u8{"-DFX_JOBS_STRESS_ONLY"}) });
     stress_mod.linkLibrary(b.addLibrary(.{ .name = "fluxion_jobs_stress", .linkage = .static, .root_module = cModule(b, target, bench_optimize, false) }));
     const stress = b.addExecutable(.{ .name = "fluxion-jobs-stress", .root_module = stress_mod });
     const run_stress = b.addRunArtifact(stress);

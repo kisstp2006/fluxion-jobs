@@ -69,22 +69,22 @@
  * Platform
  * ------------------------------------------------------------------------ */
 
-#if defined(FXJ_NO_THREADS)
+#if defined(FX_JOBS_NO_THREADS)
 #elif defined(_WIN32)
-# define FXJ_WIN32 1
+# define FX_JOBS_WIN32 1
 #elif defined(__wasm__) && !defined(__EMSCRIPTEN_PTHREADS__)
-# define FXJ_NO_THREADS 1
+# define FX_JOBS_NO_THREADS 1
 #elif defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
-# define FXJ_POSIX 1
+# define FX_JOBS_POSIX 1
 #else
-# define FXJ_NO_THREADS 1
+# define FX_JOBS_NO_THREADS 1
 #endif
 
-#if !defined(FXJ_NO_LIBC) && defined(__wasm__) && !defined(__EMSCRIPTEN__) && !defined(__wasi__)
-# define FXJ_NO_LIBC 1
+#if !defined(FX_JOBS_NO_LIBC) && defined(__wasm__) && !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+# define FX_JOBS_NO_LIBC 1
 #endif
 
-#if defined(FXJ_WIN32)
+#if defined(FX_JOBS_WIN32)
 # ifndef WIN32_LEAN_AND_MEAN
 #  define WIN32_LEAN_AND_MEAN
 # endif
@@ -92,32 +92,32 @@
 #  define NOMINMAX
 # endif
 # include <windows.h>
-typedef SRWLOCK fxj_lock;
-typedef CONDITION_VARIABLE fxj_cond;
-typedef HANDLE fxj_thread;
-#elif defined(FXJ_POSIX)
+typedef SRWLOCK fx_jobs_lock;
+typedef CONDITION_VARIABLE fx_jobs_cond;
+typedef HANDLE fx_jobs_thread;
+#elif defined(FX_JOBS_POSIX)
 # include <pthread.h>
 # include <time.h>
 # include <unistd.h>
-typedef pthread_mutex_t fxj_lock;
-typedef pthread_cond_t fxj_cond;
-typedef pthread_t fxj_thread;
+typedef pthread_mutex_t fx_jobs_lock;
+typedef pthread_cond_t fx_jobs_cond;
+typedef pthread_t fx_jobs_thread;
 #else
-typedef int fxj_lock;
-typedef int fxj_cond;
-typedef int fxj_thread;
+typedef int fx_jobs_lock;
+typedef int fx_jobs_cond;
+typedef int fx_jobs_thread;
 #endif
 
-#if !defined(FXJ_NO_LIBC)
+#if !defined(FX_JOBS_NO_LIBC)
 # include <stdlib.h>
 #endif
 
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
-# define fxj_relax() __builtin_ia32_pause()
+# define fx_jobs_relax() __builtin_ia32_pause()
 #elif defined(__aarch64__) || defined(__arm__)
-# define fxj_relax() __asm__ __volatile__("yield" ::: "memory")
+# define fx_jobs_relax() __asm__ __volatile__("yield" ::: "memory")
 #else
-# define fxj_relax() ((void)0)
+# define fx_jobs_relax() ((void)0)
 #endif
 
 #define END 0xffffffffu
@@ -151,8 +151,8 @@ typedef struct slot {
     /* while free, the next free slot */
     _Atomic uint32_t next_free;
     uint32_t reserved;
-    fxj_fn fn;
-    _Alignas(FXJ_PAYLOAD_ALIGN) unsigned char payload[FXJ_PAYLOAD_SIZE];
+    fx_jobs_fn fn;
+    _Alignas(FX_JOBS_PAYLOAD_ALIGN) unsigned char payload[FX_JOBS_PAYLOAD_SIZE];
 } slot;
 
 _Static_assert(sizeof(slot) == 128, "a slot is two cache lines");
@@ -179,7 +179,7 @@ typedef struct tally {
     /* A worker's: freed slots not yet given back, linked through next_free.
      * Pushed by the worker alone; taken whole by anyone. */
     _Atomic uint32_t hoard;
-    struct fxj_jobs *owner;
+    struct fx_jobs_jobs *owner;
     /* Pushes since the hoard was last given back (the worker's alone). */
     uint32_t hoard_count;
     /* The worker's number, or END for the tally of everyone else. */
@@ -197,11 +197,11 @@ typedef struct inbox {
 
 _Static_assert(sizeof(inbox) == CACHE_LINE, "an inbox is one cache line");
 
-struct fxj_jobs {
+struct fx_jobs_jobs {
     slot *slots;
     edge *edges;
     cell *cells;
-    fxj_thread *threads;
+    fx_jobs_thread *threads;
     /* [0] for threads that are not workers, [1 + k] for worker k */
     tally *tallies;
     /* [k] for worker k */
@@ -216,10 +216,10 @@ struct fxj_jobs {
     /* The longest pause between two looks of an idle worker: about 1 us. */
     uint32_t poll_pauses;
     size_t stack_size;
-    fxj_allocator allocator;
+    fx_jobs_allocator allocator;
     void *block;
     size_t block_size;
-#if defined(FXJ_WIN32)
+#if defined(FX_JOBS_WIN32)
     uint64_t ticks_per_second;
 #endif
 
@@ -236,57 +236,57 @@ struct fxj_jobs {
     _Atomic uint32_t started;
     _Atomic uint32_t stopping;
     _Atomic uint32_t thread_count;
-    fxj_lock work_lock;
-    fxj_cond work_cond;
-    fxj_lock done_lock;
-    fxj_cond done_cond;
-    fxj_lock start_lock;
+    fx_jobs_lock work_lock;
+    fx_jobs_cond work_cond;
+    fx_jobs_lock done_lock;
+    fx_jobs_cond done_cond;
+    fx_jobs_lock start_lock;
 };
 
 /* ------------------------------------------------------------------------
  * Threads, locks, clocks
  * ------------------------------------------------------------------------ */
 
-#if defined(FXJ_WIN32)
-static void lock_init(fxj_lock *l) { InitializeSRWLock(l); }
-static void lock_fini(fxj_lock *l) { (void)l; }
-static void lock_take(fxj_lock *l) { AcquireSRWLockExclusive(l); }
-static void lock_give(fxj_lock *l) { ReleaseSRWLockExclusive(l); }
-static void cond_init(fxj_cond *c) { InitializeConditionVariable(c); }
-static void cond_fini(fxj_cond *c) { (void)c; }
-static void cond_wait(fxj_cond *c, fxj_lock *l) { SleepConditionVariableSRW(c, l, INFINITE, 0); }
-static void cond_signal(fxj_cond *c) { WakeConditionVariable(c); }
-static void cond_broadcast(fxj_cond *c) { WakeAllConditionVariable(c); }
-#elif defined(FXJ_POSIX)
-static void lock_init(fxj_lock *l) { pthread_mutex_init(l, NULL); }
-static void lock_fini(fxj_lock *l) { pthread_mutex_destroy(l); }
-static void lock_take(fxj_lock *l) { pthread_mutex_lock(l); }
-static void lock_give(fxj_lock *l) { pthread_mutex_unlock(l); }
-static void cond_init(fxj_cond *c) { pthread_cond_init(c, NULL); }
-static void cond_fini(fxj_cond *c) { pthread_cond_destroy(c); }
-static void cond_wait(fxj_cond *c, fxj_lock *l) { pthread_cond_wait(c, l); }
-static void cond_signal(fxj_cond *c) { pthread_cond_signal(c); }
-static void cond_broadcast(fxj_cond *c) { pthread_cond_broadcast(c); }
+#if defined(FX_JOBS_WIN32)
+static void lock_init(fx_jobs_lock *l) { InitializeSRWLock(l); }
+static void lock_fini(fx_jobs_lock *l) { (void)l; }
+static void lock_take(fx_jobs_lock *l) { AcquireSRWLockExclusive(l); }
+static void lock_give(fx_jobs_lock *l) { ReleaseSRWLockExclusive(l); }
+static void cond_init(fx_jobs_cond *c) { InitializeConditionVariable(c); }
+static void cond_fini(fx_jobs_cond *c) { (void)c; }
+static void cond_wait(fx_jobs_cond *c, fx_jobs_lock *l) { SleepConditionVariableSRW(c, l, INFINITE, 0); }
+static void cond_signal(fx_jobs_cond *c) { WakeConditionVariable(c); }
+static void cond_broadcast(fx_jobs_cond *c) { WakeAllConditionVariable(c); }
+#elif defined(FX_JOBS_POSIX)
+static void lock_init(fx_jobs_lock *l) { pthread_mutex_init(l, NULL); }
+static void lock_fini(fx_jobs_lock *l) { pthread_mutex_destroy(l); }
+static void lock_take(fx_jobs_lock *l) { pthread_mutex_lock(l); }
+static void lock_give(fx_jobs_lock *l) { pthread_mutex_unlock(l); }
+static void cond_init(fx_jobs_cond *c) { pthread_cond_init(c, NULL); }
+static void cond_fini(fx_jobs_cond *c) { pthread_cond_destroy(c); }
+static void cond_wait(fx_jobs_cond *c, fx_jobs_lock *l) { pthread_cond_wait(c, l); }
+static void cond_signal(fx_jobs_cond *c) { pthread_cond_signal(c); }
+static void cond_broadcast(fx_jobs_cond *c) { pthread_cond_broadcast(c); }
 #else
-static void lock_init(fxj_lock *l) { *l = 0; }
-static void lock_fini(fxj_lock *l) { (void)l; }
-static void lock_take(fxj_lock *l) { (void)l; }
-static void lock_give(fxj_lock *l) { (void)l; }
-static void cond_init(fxj_cond *c) { *c = 0; }
-static void cond_fini(fxj_cond *c) { (void)c; }
-static void cond_wait(fxj_cond *c, fxj_lock *l) { (void)c; (void)l; }
-static void cond_signal(fxj_cond *c) { (void)c; }
-static void cond_broadcast(fxj_cond *c) { (void)c; }
+static void lock_init(fx_jobs_lock *l) { *l = 0; }
+static void lock_fini(fx_jobs_lock *l) { (void)l; }
+static void lock_take(fx_jobs_lock *l) { (void)l; }
+static void lock_give(fx_jobs_lock *l) { (void)l; }
+static void cond_init(fx_jobs_cond *c) { *c = 0; }
+static void cond_fini(fx_jobs_cond *c) { (void)c; }
+static void cond_wait(fx_jobs_cond *c, fx_jobs_lock *l) { (void)c; (void)l; }
+static void cond_signal(fx_jobs_cond *c) { (void)c; }
+static void cond_broadcast(fx_jobs_cond *c) { (void)c; }
 #endif
 
 /* Nanoseconds on a monotonic clock, for bounding a spin. */
-static uint64_t now_ns(const fxj_jobs *j) {
-#if defined(FXJ_WIN32)
+static uint64_t now_ns(const fx_jobs_jobs *j) {
+#if defined(FX_JOBS_WIN32)
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
     uint64_t q = (uint64_t)t.QuadPart, f = j->ticks_per_second;
     return q / f * 1000000000u + q % f * 1000000000u / f;
-#elif defined(FXJ_POSIX)
+#elif defined(FX_JOBS_POSIX)
     (void)j;
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -297,7 +297,7 @@ static uint64_t now_ns(const fxj_jobs *j) {
 #endif
 }
 
-static uint64_t now_us(const fxj_jobs *j) { return now_ns(j) / 1000u; }
+static uint64_t now_us(const fx_jobs_jobs *j) { return now_ns(j) / 1000u; }
 
 /* A bounded spin: `more` says whether to keep going. Each turn pauses a
  * little longer than the one before, up to 32 pauses, so a spinning thread
@@ -317,39 +317,39 @@ static inline void spin_start(spinner *s) {
     s->cap = 0;
 }
 
-#if !defined(FXJ_NO_THREADS)
+#if !defined(FX_JOBS_NO_THREADS)
 /* An idle worker looks about once a microsecond: it is waiting for work,
  * every look at the queue is a cache line taken from the thread filling it,
  * and what piles up meanwhile it takes in one go. */
-static inline void spin_start_idle(const fxj_jobs *j, spinner *s) {
+static inline void spin_start_idle(const fx_jobs_jobs *j, spinner *s) {
     s->turns = 0;
     s->cap = j->poll_pauses;
 }
 #endif
 
-static bool spin_more(const fxj_jobs *j, spinner *s) {
+static bool spin_more(const fx_jobs_jobs *j, spinner *s) {
     if (!j->spin_us) return false;
     if (s->turns == 0) s->until = now_us(j) + j->spin_us;
     uint32_t pauses = s->turns < 5 ? 1u << s->turns : 32u;
     if (s->cap > pauses) pauses = s->cap;
-    for (uint32_t k = 0; k < pauses; k++) fxj_relax();
+    for (uint32_t k = 0; k < pauses; k++) fx_jobs_relax();
     if ((++s->turns & 15u) != 0) return true;
     return now_us(j) < s->until;
 }
 
-FX_JOBS_API int fxj_threads_available(void) {
-#if defined(FXJ_NO_THREADS)
+FX_JOBS_API int fx_jobs_threads_available(void) {
+#if defined(FX_JOBS_NO_THREADS)
     return 0;
 #else
     return 1;
 #endif
 }
 
-FX_JOBS_API uint32_t fxj_cpu_count(void) {
-#if defined(FXJ_WIN32)
+FX_JOBS_API uint32_t fx_jobs_cpu_count(void) {
+#if defined(FX_JOBS_WIN32)
     DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     return n ? (uint32_t)n : 1u;
-#elif defined(FXJ_POSIX)
+#elif defined(FX_JOBS_POSIX)
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return n > 0 ? (uint32_t)n : 1u;
 #else
@@ -357,7 +357,7 @@ FX_JOBS_API uint32_t fxj_cpu_count(void) {
 #endif
 }
 
-FX_JOBS_API uint32_t fxj_abi_version(void) { return FXJ_ABI_VERSION; }
+FX_JOBS_API uint32_t fx_jobs_abi_version(void) { return FX_JOBS_ABI_VERSION; }
 
 /* ------------------------------------------------------------------------
  * Atomics that are plain loads and stores for a scheduler of one thread
@@ -369,7 +369,7 @@ FX_JOBS_API uint32_t fxj_abi_version(void) { return FXJ_ABI_VERSION; }
 #define SEQ memory_order_seq_cst
 #define ACQ_REL memory_order_acq_rel
 
-static inline uint32_t sub32(const fxj_jobs *j, _Atomic uint32_t *p, uint32_t v) {
+static inline uint32_t sub32(const fx_jobs_jobs *j, _Atomic uint32_t *p, uint32_t v) {
     if (j->mt) return atomic_fetch_sub_explicit(p, v, memory_order_acq_rel);
     uint32_t old = atomic_load_explicit(p, RELAXED);
     atomic_store_explicit(p, old - v, RELAXED);
@@ -379,7 +379,7 @@ static inline uint32_t sub32(const fxj_jobs *j, _Atomic uint32_t *p, uint32_t v)
 /* One more on a tally. A worker's own is written by it alone; the shared
  * one by anybody. Sequentially consistent either way: `done` is the first
  * half of the "wake whoever waits for all" check. */
-static inline void count_up(fxj_jobs *j, _Atomic uint32_t *p) {
+static inline void count_up(fx_jobs_jobs *j, _Atomic uint32_t *p) {
     if (!j->mt) {
         atomic_store_explicit(p, atomic_load_explicit(p, RELAXED) + 1u, RELAXED);
     } else if ((void *)p < (void *)&j->tallies[1]) {
@@ -392,9 +392,9 @@ static inline void count_up(fxj_jobs *j, _Atomic uint32_t *p) {
 /* Jobs spawned and not yet begun finishing. The started counts are read
  * before the spawned ones: neither shrinks, a job is spawned before it is
  * started, so the difference never goes below zero. */
-static uint32_t live_jobs(const fxj_jobs *j) {
+static uint32_t live_jobs(const fx_jobs_jobs *j) {
     uint32_t started = 0, spawned = 0;
-    uint32_t n = atomic_load_explicit(&((fxj_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fxj_jobs *)j)->thread_count, RELAXED) + 1u : 1u;
+    uint32_t n = atomic_load_explicit(&((fx_jobs_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fx_jobs_jobs *)j)->thread_count, RELAXED) + 1u : 1u;
     for (uint32_t k = 0; k < n; k++) started += atomic_load_explicit(&j->tallies[k].started, SEQ);
     for (uint32_t k = 0; k < n; k++) spawned += atomic_load_explicit(&j->tallies[k].spawned, SEQ);
     return spawned - started;
@@ -402,9 +402,9 @@ static uint32_t live_jobs(const fxj_jobs *j) {
 
 /* Some thread is between "begun finishing" and "finished": it will give a
  * slot back in a moment, without running anything of the caller's. */
-static bool finishing(const fxj_jobs *j) {
+static bool finishing(const fx_jobs_jobs *j) {
     uint32_t done = 0, started = 0;
-    uint32_t n = atomic_load_explicit(&((fxj_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fxj_jobs *)j)->thread_count, RELAXED) + 1u : 1u;
+    uint32_t n = atomic_load_explicit(&((fx_jobs_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fx_jobs_jobs *)j)->thread_count, RELAXED) + 1u : 1u;
     for (uint32_t k = 0; k < n; k++) done += atomic_load_explicit(&j->tallies[k].done, SEQ);
     for (uint32_t k = 0; k < n; k++) started += atomic_load_explicit(&j->tallies[k].started, SEQ);
     return started != done;
@@ -413,9 +413,9 @@ static bool finishing(const fxj_jobs *j) {
 /* Every job spawned so far has finished, all the way. The same order: if
  * the done counts read now equal the spawned counts read after, then at
  * some moment between the two the scheduler was empty. */
-static bool all_finished(const fxj_jobs *j) {
+static bool all_finished(const fx_jobs_jobs *j) {
     uint32_t done = 0, spawned = 0;
-    uint32_t n = atomic_load_explicit(&((fxj_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fxj_jobs *)j)->thread_count, RELAXED) + 1u : 1u;
+    uint32_t n = atomic_load_explicit(&((fx_jobs_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fx_jobs_jobs *)j)->thread_count, RELAXED) + 1u : 1u;
     for (uint32_t k = 0; k < n; k++) done += atomic_load_explicit(&j->tallies[k].done, SEQ);
     for (uint32_t k = 0; k < n; k++) spawned += atomic_load_explicit(&j->tallies[k].spawned, SEQ);
     return spawned == done;
@@ -428,12 +428,12 @@ static inline uint32_t next_generation(uint32_t g) { return g + 1u ? g + 1u : 1u
  * Free lists: slots and edges, each a stack with an ABA tag
  * ------------------------------------------------------------------------ */
 
-static inline _Atomic uint32_t *slot_link(fxj_jobs *j, uint32_t i) { return &j->slots[i].next_free; }
-static inline _Atomic uint32_t *edge_link(fxj_jobs *j, uint32_t i) { return &j->edges[i].next; }
+static inline _Atomic uint32_t *slot_link(fx_jobs_jobs *j, uint32_t i) { return &j->slots[i].next_free; }
+static inline _Atomic uint32_t *edge_link(fx_jobs_jobs *j, uint32_t i) { return &j->edges[i].next; }
 
-typedef _Atomic uint32_t *(*link_fn)(fxj_jobs *, uint32_t);
+typedef _Atomic uint32_t *(*link_fn)(fx_jobs_jobs *, uint32_t);
 
-static inline uint32_t stack_pop(fxj_jobs *j, _Atomic uint64_t *head, link_fn link) {
+static inline uint32_t stack_pop(fx_jobs_jobs *j, _Atomic uint64_t *head, link_fn link) {
     if (!j->mt) {
         uint64_t h = atomic_load_explicit(head, RELAXED);
         uint32_t i = (uint32_t)h;
@@ -457,7 +457,7 @@ static inline uint32_t stack_pop(fxj_jobs *j, _Atomic uint64_t *head, link_fn li
 }
 
 /* Push the chain first..last, already linked through `link`. */
-static inline void stack_push_chain(fxj_jobs *j, _Atomic uint64_t *head, link_fn link, uint32_t first, uint32_t last) {
+static inline void stack_push_chain(fx_jobs_jobs *j, _Atomic uint64_t *head, link_fn link, uint32_t first, uint32_t last) {
     if (!j->mt) {
         uint64_t h = atomic_load_explicit(head, RELAXED);
         atomic_store_explicit(link(j, last), (uint32_t)h, RELAXED);
@@ -476,7 +476,7 @@ static inline void stack_push_chain(fxj_jobs *j, _Atomic uint64_t *head, link_fn
  * The ready queue
  * ------------------------------------------------------------------------ */
 
-static void enqueue(fxj_jobs *j, const uint32_t *items, uint32_t n) {
+static void enqueue(fx_jobs_jobs *j, const uint32_t *items, uint32_t n) {
     if (!n) return;
     if (!j->mt) {
         uint32_t pos = atomic_load_explicit(&j->enq, RELAXED);
@@ -488,13 +488,13 @@ static void enqueue(fxj_jobs *j, const uint32_t *items, uint32_t n) {
     uint32_t pos = atomic_fetch_add_explicit(&j->enq, n, SEQ);
     for (uint32_t k = 0; k < n; k++) {
         cell *c = &j->cells[(pos + k) & j->mask];
-        while (atomic_load_explicit(&c->seq, ACQUIRE) != pos + k) fxj_relax();
+        while (atomic_load_explicit(&c->seq, ACQUIRE) != pos + k) fx_jobs_relax();
         c->value = items[k];
         atomic_store_explicit(&c->seq, pos + k + 1u, RELEASE);
     }
 }
 
-static uint32_t dequeue(fxj_jobs *j) {
+static uint32_t dequeue(fx_jobs_jobs *j) {
     if (!j->mt) {
         uint32_t pos = atomic_load_explicit(&j->deq, RELAXED);
         if (pos == atomic_load_explicit(&j->enq, RELAXED)) return END;
@@ -520,10 +520,10 @@ static uint32_t dequeue(fxj_jobs *j) {
     }
 }
 
-#if !defined(FXJ_NO_THREADS)
+#if !defined(FX_JOBS_NO_THREADS)
 /* Up to `max` jobs in one claim: the run of cells from the head that are
  * filled, taken with one compare-and-swap. */
-static uint32_t dequeue_many(fxj_jobs *j, uint32_t *out, uint32_t max) {
+static uint32_t dequeue_many(fx_jobs_jobs *j, uint32_t *out, uint32_t max) {
     uint32_t pos = atomic_load_explicit(&j->deq, RELAXED);
     for (;;) {
         uint32_t k = 0;
@@ -548,7 +548,7 @@ static uint32_t dequeue_many(fxj_jobs *j, uint32_t *out, uint32_t max) {
 
 /* Nothing reserved and not yet taken. Sequentially consistent: it is the
  * second half of every "sleep unless there is work" check. */
-static inline bool queue_empty(fxj_jobs *j) {
+static inline bool queue_empty(fx_jobs_jobs *j) {
     return atomic_load_explicit(&j->enq, SEQ) == atomic_load_explicit(&j->deq, SEQ);
 }
 
@@ -556,12 +556,12 @@ static inline bool queue_empty(fxj_jobs *j) {
  * Inboxes: a worker's batch, which anyone idle may take from
  * ------------------------------------------------------------------------ */
 
-static inline uint32_t worker_total(const fxj_jobs *j) {
-    return atomic_load_explicit(&((fxj_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fxj_jobs *)j)->thread_count, RELAXED) : 0u;
+static inline uint32_t worker_total(const fx_jobs_jobs *j) {
+    return atomic_load_explicit(&((fx_jobs_jobs *)j)->started, ACQUIRE) ? atomic_load_explicit(&((fx_jobs_jobs *)j)->thread_count, RELAXED) : 0u;
 }
 
 /* One job from some worker's inbox, or END. */
-static uint32_t steal_inbox(fxj_jobs *j) {
+static uint32_t steal_inbox(fx_jobs_jobs *j) {
     uint32_t n = worker_total(j);
     for (uint32_t w = 0; w < n; w++) {
         inbox *box = &j->inboxes[w];
@@ -574,8 +574,8 @@ static uint32_t steal_inbox(fxj_jobs *j) {
     return END;
 }
 
-#if !defined(FXJ_NO_THREADS)
-static bool inbox_waiting(fxj_jobs *j) {
+#if !defined(FX_JOBS_NO_THREADS)
+static bool inbox_waiting(fx_jobs_jobs *j) {
     uint32_t n = worker_total(j);
     for (uint32_t w = 0; w < n; w++) {
         for (uint32_t m = 0; m < INBOX; m++) {
@@ -587,7 +587,7 @@ static bool inbox_waiting(fxj_jobs *j) {
 #endif
 
 /* A job from the queue, or else from an inbox. */
-static inline uint32_t take(fxj_jobs *j) {
+static inline uint32_t take(fx_jobs_jobs *j) {
     uint32_t i = dequeue(j);
     return i != END ? i : steal_inbox(j);
 }
@@ -596,14 +596,14 @@ static inline uint32_t take(fxj_jobs *j) {
  * Waking
  * ------------------------------------------------------------------------ */
 
-static void wake_waiters(fxj_jobs *j) {
+static void wake_waiters(fx_jobs_jobs *j) {
     lock_take(&j->done_lock);
     cond_broadcast(&j->done_cond);
     lock_give(&j->done_lock);
 }
 
 /* `n` jobs were just queued. */
-static void wake_for(fxj_jobs *j, uint32_t n) {
+static void wake_for(fx_jobs_jobs *j, uint32_t n) {
     if (!j->mt) return;
     uint32_t asleep = atomic_load_explicit(&j->sleepers, SEQ);
     if (asleep) {
@@ -625,8 +625,8 @@ static void wake_for(fxj_jobs *j, uint32_t n) {
  * Running and finishing
  * ------------------------------------------------------------------------ */
 
-static inline bool handle_done(const fxj_jobs *j, fxj_handle h) {
-    uint32_t index = FXJ_HANDLE_INDEX(h), generation = FXJ_HANDLE_GENERATION(h);
+static inline bool handle_done(const fx_jobs_jobs *j, fx_jobs_handle h) {
+    uint32_t index = FX_JOBS_HANDLE_INDEX(h), generation = FX_JOBS_HANDLE_GENERATION(h);
     if (generation == 0 || index >= j->capacity) return true;
     slot *s = &j->slots[index];
     return gen_of(atomic_load_explicit(&s->state, j->mt ? SEQ : RELAXED)) != generation;
@@ -638,7 +638,7 @@ static inline bool handle_done(const fxj_jobs *j, fxj_handle h) {
 
 /* Put the chain starting at `first` (linked through next_free, ending in
  * END) on the free list. */
-static void free_chain(fxj_jobs *j, uint32_t first) {
+static void free_chain(fx_jobs_jobs *j, uint32_t first) {
     if (first == END) return;
     uint32_t last = first;
     for (;;) {
@@ -651,7 +651,7 @@ static void free_chain(fxj_jobs *j, uint32_t first) {
 
 /* Give a worker's hoard back. While it is in hand it is in no list: the
  * mover count says so to a spawner that finds none. */
-static void hoard_give_back(fxj_jobs *j, tally *t) {
+static void hoard_give_back(fx_jobs_jobs *j, tally *t) {
     t->hoard_count = 0;
     if (atomic_load_explicit(&t->hoard, RELAXED) == END) return;
     atomic_fetch_add_explicit(&j->movers, 1, SEQ);
@@ -660,7 +660,7 @@ static void hoard_give_back(fxj_jobs *j, tally *t) {
 }
 
 /* A slot out of some worker's hoard, the rest of it given back; or END. */
-static uint32_t hoard_take(fxj_jobs *j) {
+static uint32_t hoard_take(fx_jobs_jobs *j) {
     uint32_t n = worker_total(j);
     for (uint32_t w = 0; w < n; w++) {
         tally *t = &j->tallies[w + 1];
@@ -676,7 +676,7 @@ static uint32_t hoard_take(fxj_jobs *j) {
 
 /* Release what waits on slot `i`, free it, say so. Returns a job made ready
  * that this thread should run next, if `chain` and there is one. */
-static uint32_t finish(fxj_jobs *j, uint32_t i, bool chain, tally *t) {
+static uint32_t finish(fx_jobs_jobs *j, uint32_t i, bool chain, tally *t) {
     slot *s = &j->slots[i];
     /* Begun finishing: `pending` stops counting it before anyone can see it
      * done. */
@@ -737,7 +737,7 @@ static uint32_t finish(fxj_jobs *j, uint32_t i, bool chain, tally *t) {
 }
 
 /* Run `i`, then whatever it made ready for this thread, and so on. */
-static void run_chain(fxj_jobs *j, uint32_t i, tally *t) {
+static void run_chain(fx_jobs_jobs *j, uint32_t i, tally *t) {
     while (i != END) {
         slot *s = &j->slots[i];
         s->fn(s->payload);
@@ -755,27 +755,27 @@ static void run_chain(fxj_jobs *j, uint32_t i, tally *t) {
 #define ST(p, v) atomic_store_explicit((p), (v), RELAXED)
 #define HIGH_HALF 0xffffffff00000000u
 
-static inline bool alone_done(const fxj_jobs *j, fxj_handle h) {
-    uint32_t index = FXJ_HANDLE_INDEX(h), generation = FXJ_HANDLE_GENERATION(h);
+static inline bool alone_done(const fx_jobs_jobs *j, fx_jobs_handle h) {
+    uint32_t index = FX_JOBS_HANDLE_INDEX(h), generation = FX_JOBS_HANDLE_GENERATION(h);
     if (generation == 0 || index >= j->capacity) return true;
     return gen_of(LD(&j->slots[index].state)) != generation;
 }
 
-static inline uint32_t alone_take(fxj_jobs *j) {
+static inline uint32_t alone_take(fx_jobs_jobs *j) {
     uint32_t pos = LD(&j->deq);
     if (pos == LD(&j->enq)) return END;
     ST(&j->deq, pos + 1u);
     return j->cells[pos & j->mask].value;
 }
 
-static inline void alone_put(fxj_jobs *j, uint32_t i) {
+static inline void alone_put(fx_jobs_jobs *j, uint32_t i) {
     uint32_t pos = LD(&j->enq);
     j->cells[pos & j->mask].value = i;
     ST(&j->enq, pos + 1u);
 }
 
 /* What waits on a finished job, released. */
-static inline uint32_t alone_release(fxj_jobs *j, uint32_t first, bool chain) {
+static inline uint32_t alone_release(fx_jobs_jobs *j, uint32_t first, bool chain) {
     uint32_t next_run = END;
     {
         uint32_t last = first;
@@ -799,7 +799,7 @@ static inline uint32_t alone_release(fxj_jobs *j, uint32_t first, bool chain) {
     return next_run;
 }
 
-static inline uint32_t alone_finish(fxj_jobs *j, uint32_t i, bool chain) {
+static inline uint32_t alone_finish(fx_jobs_jobs *j, uint32_t i, bool chain) {
     slot *s = &j->slots[i];
     uint64_t old = LD(&s->state);
     ST(&s->state, ((uint64_t)next_generation((uint32_t)gen_of(old)) << 32) | END);
@@ -812,7 +812,7 @@ static inline uint32_t alone_finish(fxj_jobs *j, uint32_t i, bool chain) {
     return next_run;
 }
 
-static inline void alone_run(fxj_jobs *j, uint32_t i) {
+static inline void alone_run(fx_jobs_jobs *j, uint32_t i) {
     while (i != END) {
         slot *s = &j->slots[i];
         s->fn(s->payload);
@@ -824,8 +824,8 @@ static inline void alone_run(fxj_jobs *j, uint32_t i) {
  * Workers
  * ------------------------------------------------------------------------ */
 
-#if !defined(FXJ_NO_THREADS)
-static void worker_loop(fxj_jobs *j, tally *t) {
+#if !defined(FX_JOBS_NO_THREADS)
+static void worker_loop(fx_jobs_jobs *j, tally *t) {
     inbox *box = &j->inboxes[t->index];
     spinner sp;
     for (;;) {
@@ -878,23 +878,23 @@ static void worker_loop(fxj_jobs *j, tally *t) {
 }
 #endif
 
-#if defined(FXJ_WIN32)
+#if defined(FX_JOBS_WIN32)
 static DWORD WINAPI worker_entry(LPVOID arg) {
     worker_loop(((tally *)arg)->owner, (tally *)arg);
     return 0;
 }
-#elif defined(FXJ_POSIX)
+#elif defined(FX_JOBS_POSIX)
 static void *worker_entry(void *arg) {
     worker_loop(((tally *)arg)->owner, (tally *)arg);
     return NULL;
 }
 #endif
 
-static bool thread_start(fxj_jobs *j, fxj_thread *t, tally *arg) {
-#if defined(FXJ_WIN32)
+static bool thread_start(fx_jobs_jobs *j, fx_jobs_thread *t, tally *arg) {
+#if defined(FX_JOBS_WIN32)
     *t = CreateThread(NULL, j->stack_size, worker_entry, arg, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     return *t != NULL;
-#elif defined(FXJ_POSIX)
+#elif defined(FX_JOBS_POSIX)
     pthread_attr_t attr;
     if (pthread_attr_init(&attr) != 0) return false;
     pthread_attr_setstacksize(&attr, j->stack_size);
@@ -909,20 +909,20 @@ static bool thread_start(fxj_jobs *j, fxj_thread *t, tally *arg) {
 #endif
 }
 
-static void thread_join(fxj_thread t) {
-#if defined(FXJ_WIN32)
+static void thread_join(fx_jobs_thread t) {
+#if defined(FX_JOBS_WIN32)
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
-#elif defined(FXJ_POSIX)
+#elif defined(FX_JOBS_POSIX)
     pthread_join(t, NULL);
 #else
     (void)t;
 #endif
 }
 
-/* Workers start with the first job, not in fxj_create: a scheduler that is
+/* Workers start with the first job, not in fx_jobs_create: a scheduler that is
  * made and never used costs no threads. */
-static void start_workers(fxj_jobs *j) {
+static void start_workers(fx_jobs_jobs *j) {
     if (!j->mt) {
         atomic_store_explicit(&j->started, 1, RELAXED);
         return;
@@ -937,7 +937,7 @@ static void start_workers(fxj_jobs *j) {
     lock_give(&j->start_lock);
 }
 
-static inline void ensure_started(fxj_jobs *j) {
+static inline void ensure_started(fx_jobs_jobs *j) {
     if (!atomic_load_explicit(&j->started, ACQUIRE)) start_workers(j);
 }
 
@@ -945,7 +945,7 @@ static inline void ensure_started(fxj_jobs *j) {
  * Making and unmaking
  * ------------------------------------------------------------------------ */
 
-#if !defined(FXJ_NO_LIBC)
+#if !defined(FX_JOBS_NO_LIBC)
 /* The C library's, aligned by hand: the original pointer sits just below. */
 static void *libc_alloc(void *context, size_t size, size_t alignment) {
     (void)context;
@@ -965,12 +965,12 @@ static void libc_free(void *context, void *memory, size_t size, size_t alignment
 }
 #endif
 
-FX_JOBS_API void fxj_options_init(fxj_options *o) {
+FX_JOBS_API void fx_jobs_options_init(fx_jobs_options *o) {
     if (!o) return;
-    o->workers = FXJ_WORKERS_AUTO;
+    o->workers = FX_JOBS_WORKERS_AUTO;
     o->capacity = 4096;
     o->edges = 8192;
-    o->flags = FXJ_THREAD_SAFE;
+    o->flags = FX_JOBS_THREAD_SAFE;
     o->spin_us = DEFAULT_SPIN_US;
     o->reserved = 0;
     o->stack_size = 0;
@@ -984,15 +984,15 @@ static size_t align_up(size_t v, size_t a) { return (v + a - 1) & ~(a - 1); }
 /* How many pauses make about a microsecond here: a pause is a few cycles on
  * some processors and over a hundred on others. The quickest of a few
  * tries, in case one is interrupted. */
-static uint32_t pauses_per_microsecond(const fxj_jobs *j) {
-#if defined(FXJ_NO_THREADS)
+static uint32_t pauses_per_microsecond(const fx_jobs_jobs *j) {
+#if defined(FX_JOBS_NO_THREADS)
     (void)j;
     return 32u;
 #else
     uint64_t best = ~(uint64_t)0;
     for (int r = 0; r < 3; r++) {
         uint64_t t0 = now_ns(j);
-        for (int k = 0; k < 1024; k++) fxj_relax();
+        for (int k = 0; k < 1024; k++) fx_jobs_relax();
         uint64_t t = now_ns(j) - t0;
         if (t < best) best = t;
     }
@@ -1001,15 +1001,15 @@ static uint32_t pauses_per_microsecond(const fxj_jobs *j) {
 #endif
 }
 
-FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
-    if (!options || !out) return FXJ_INVALID_ARGUMENT;
+FX_JOBS_API fx_jobs_status fx_jobs_create(const fx_jobs_options *options, fx_jobs_jobs **out) {
+    if (!options || !out) return FX_JOBS_INVALID_ARGUMENT;
     *out = NULL;
-    if (options->capacity > (1u << 30) || options->edges >= END) return FXJ_INVALID_ARGUMENT;
+    if (options->capacity > (1u << 30) || options->edges >= END) return FX_JOBS_INVALID_ARGUMENT;
 
-    fxj_allocator allocator = options->allocator;
+    fx_jobs_allocator allocator = options->allocator;
     if (!allocator.alloc || !allocator.free) {
-#if defined(FXJ_NO_LIBC)
-        return FXJ_INVALID_ARGUMENT;
+#if defined(FX_JOBS_NO_LIBC)
+        return FX_JOBS_INVALID_ARGUMENT;
 #else
         allocator.alloc = libc_alloc;
         allocator.free = libc_free;
@@ -1019,15 +1019,15 @@ FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
 
     uint32_t workers = 0;
     bool threaded = false;
-#if !defined(FXJ_NO_THREADS)
-    workers = options->workers == FXJ_WORKERS_AUTO ? fxj_cpu_count() - 1u : options->workers;
-    threaded = workers != 0 || (options->flags & FXJ_THREAD_SAFE) != 0;
+#if !defined(FX_JOBS_NO_THREADS)
+    workers = options->workers == FX_JOBS_WORKERS_AUTO ? fx_jobs_cpu_count() - 1u : options->workers;
+    threaded = workers != 0 || (options->flags & FX_JOBS_THREAD_SAFE) != 0;
 #endif
 
     uint32_t ring = 1;
     while (ring < options->capacity) ring <<= 1;
 
-    size_t at = align_up(sizeof(fxj_jobs), CACHE_LINE);
+    size_t at = align_up(sizeof(fx_jobs_jobs), CACHE_LINE);
     size_t slots_at = at;
     at += (size_t)options->capacity * sizeof(slot);
     size_t edges_at = align_up(at, CACHE_LINE);
@@ -1035,7 +1035,7 @@ FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
     size_t cells_at = align_up(at, CACHE_LINE);
     at = cells_at + (size_t)ring * sizeof(cell);
     size_t threads_at = align_up(at, CACHE_LINE);
-    at = threads_at + (size_t)workers * sizeof(fxj_thread);
+    at = threads_at + (size_t)workers * sizeof(fx_jobs_thread);
     size_t tallies_at = align_up(at, CACHE_LINE);
     at = tallies_at + ((size_t)workers + 1u) * sizeof(tally);
     size_t inboxes_at = align_up(at, CACHE_LINE);
@@ -1043,13 +1043,13 @@ FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
     size_t size = align_up(at, CACHE_LINE);
 
     unsigned char *block = (unsigned char *)allocator.alloc(allocator.context, size, CACHE_LINE);
-    if (!block) return FXJ_OUT_OF_MEMORY;
+    if (!block) return FX_JOBS_OUT_OF_MEMORY;
 
-    fxj_jobs *j = (fxj_jobs *)block;
+    fx_jobs_jobs *j = (fx_jobs_jobs *)block;
     j->slots = (slot *)(block + slots_at);
     j->edges = (edge *)(block + edges_at);
     j->cells = (cell *)(block + cells_at);
-    j->threads = (fxj_thread *)(block + threads_at);
+    j->threads = (fx_jobs_thread *)(block + threads_at);
     j->tallies = (tally *)(block + tallies_at);
     j->inboxes = (inbox *)(block + inboxes_at);
     j->capacity = options->capacity;
@@ -1062,7 +1062,7 @@ FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
     j->allocator = allocator;
     j->block = block;
     j->block_size = size;
-#if defined(FXJ_WIN32)
+#if defined(FX_JOBS_WIN32)
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
     j->ticks_per_second = (uint64_t)f.QuadPart ? (uint64_t)f.QuadPart : 1u;
@@ -1117,12 +1117,12 @@ FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
     lock_init(&j->start_lock);
 
     *out = j;
-    return FXJ_OK;
+    return FX_JOBS_OK;
 }
 
-FX_JOBS_API void fxj_destroy(fxj_jobs *j) {
+FX_JOBS_API void fx_jobs_destroy(fx_jobs_jobs *j) {
     if (!j) return;
-    (void)fxj_wait_all(j);
+    (void)fx_jobs_wait_all(j);
 
     uint32_t n = atomic_load_explicit(&j->thread_count, SEQ);
     if (n) {
@@ -1138,11 +1138,11 @@ FX_JOBS_API void fxj_destroy(fxj_jobs *j) {
     lock_fini(&j->done_lock);
     cond_fini(&j->done_cond);
     lock_fini(&j->start_lock);
-    fxj_allocator allocator = j->allocator;
+    fx_jobs_allocator allocator = j->allocator;
     allocator.free(allocator.context, j->block, j->block_size, CACHE_LINE);
 }
 
-FX_JOBS_API uint32_t fxj_worker_count(const fxj_jobs *j) {
+FX_JOBS_API uint32_t fx_jobs_worker_count(const fx_jobs_jobs *j) {
     if (!j) return 0;
     if (atomic_load_explicit(&j->started, ACQUIRE)) return atomic_load_explicit(&j->thread_count, RELAXED);
     return j->workers_wanted;
@@ -1152,7 +1152,7 @@ FX_JOBS_API uint32_t fxj_worker_count(const fxj_jobs *j) {
  * Spawning
  * ------------------------------------------------------------------------ */
 
-/* At most FXJ_PAYLOAD_SIZE bytes, without a call into the C library: every
+/* At most FX_JOBS_PAYLOAD_SIZE bytes, without a call into the C library: every
  * copy here has a size the compiler knows, so each is a few moves. */
 static inline void copy_bytes(unsigned char *to, const void *from, size_t n) {
     /* Two copies of a fixed size that overlap in the middle: one branch per
@@ -1180,9 +1180,9 @@ static inline void copy_bytes(unsigned char *to, const void *from, size_t n) {
 }
 
 /* Hang edge `e` on the job `dep`, for `to`. False if `dep` is done. */
-static bool attach(fxj_jobs *j, fxj_handle dep, uint32_t e, uint32_t to) {
-    slot *d = &j->slots[FXJ_HANDLE_INDEX(dep)];
-    uint64_t g = FXJ_HANDLE_GENERATION(dep);
+static bool attach(fx_jobs_jobs *j, fx_jobs_handle dep, uint32_t e, uint32_t to) {
+    slot *d = &j->slots[FX_JOBS_HANDLE_INDEX(dep)];
+    uint64_t g = FX_JOBS_HANDLE_GENERATION(dep);
     edge *ed = &j->edges[e];
     ed->to = to;
     /* Acquire: a dependency seen done here must be done for its dependent
@@ -1201,10 +1201,10 @@ static bool attach(fxj_jobs *j, fxj_handle dep, uint32_t e, uint32_t to) {
     }
 }
 
-static inline fxj_status alone_spawn(fxj_jobs *j, fxj_fn fn, const void *payload, size_t size, fxj_handle *out) {
+static inline fx_jobs_status alone_spawn(fx_jobs_jobs *j, fx_jobs_fn fn, const void *payload, size_t size, fx_jobs_handle *out) {
     uint64_t head = LD(&j->free_slots);
     uint32_t i = (uint32_t)head;
-    if (i == END) return FXJ_TOO_MANY_JOBS;
+    if (i == END) return FX_JOBS_TOO_MANY_JOBS;
     slot *s = &j->slots[i];
     ST(&j->free_slots, (head & HIGH_HALF) | LD(&s->next_free));
     s->fn = fn;
@@ -1212,18 +1212,18 @@ static inline fxj_status alone_spawn(fxj_jobs *j, fxj_fn fn, const void *payload
     ST(&j->tallies[0].spawned, LD(&j->tallies[0].spawned) + 1u);
     alone_put(j, i);
     if (out) *out = (LD(&s->state) & HIGH_HALF) | i;
-    return FXJ_OK;
+    return FX_JOBS_OK;
 }
 
 /* With dependencies, alone: nothing can finish while this runs, so every
  * attach succeeds. Edges are taken as it goes; run out, and the attaches
  * made are undone - newest first, each the head of its dependency's list -
  * and the edges relinked as they were. */
-static FX_NOINLINE fxj_status alone_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
-                                                const void *payload, size_t size, fxj_handle *out) {
+static FX_NOINLINE fx_jobs_status alone_spawn_after(fx_jobs_jobs *j, const fx_jobs_handle *after, size_t after_count, fx_jobs_fn fn,
+                                                const void *payload, size_t size, fx_jobs_handle *out) {
     uint64_t head = LD(&j->free_slots);
     uint32_t i = (uint32_t)head;
-    if (i == END) return FXJ_TOO_MANY_JOBS;
+    if (i == END) return FX_JOBS_TOO_MANY_JOBS;
     slot *s = &j->slots[i];
 
     uint64_t edges_head = LD(&j->free_edges);
@@ -1235,16 +1235,16 @@ static FX_NOINLINE fxj_status alone_spawn_after(fxj_jobs *j, const fxj_handle *a
             uint32_t back = END;
             for (size_t r = k; r-- > 0;) {
                 if (alone_done(j, after[r])) continue;
-                slot *d = &j->slots[FXJ_HANDLE_INDEX(after[r])];
+                slot *d = &j->slots[FX_JOBS_HANDLE_INDEX(after[r])];
                 uint64_t st = LD(&d->state);
                 uint32_t e = (uint32_t)st;
                 ST(&d->state, (st & HIGH_HALF) | LD(&j->edges[e].next));
                 ST(&j->edges[e].next, back);
                 back = e;
             }
-            return FXJ_TOO_MANY_EDGES;
+            return FX_JOBS_TOO_MANY_EDGES;
         }
-        slot *d = &j->slots[FXJ_HANDLE_INDEX(after[k])];
+        slot *d = &j->slots[FX_JOBS_HANDLE_INDEX(after[k])];
         edge *ed = &j->edges[take];
         uint32_t next_free = LD(&ed->next);
         uint64_t st = LD(&d->state);
@@ -1266,17 +1266,17 @@ static FX_NOINLINE fxj_status alone_spawn_after(fxj_jobs *j, const fxj_handle *a
         ST(&s->pending, need);
     }
     if (out) *out = (LD(&s->state) & HIGH_HALF) | i;
-    return FXJ_OK;
+    return FX_JOBS_OK;
 }
 
-static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
-                                           const void *payload, size_t size, fxj_handle *out);
+static FX_NOINLINE fx_jobs_status spawn_shared(fx_jobs_jobs *j, const fx_jobs_handle *after, size_t after_count, fx_jobs_fn fn,
+                                           const void *payload, size_t size, fx_jobs_handle *out);
 
 /* The checks, and the one-thread case without dependencies inline; the rest
  * out of line, so that case pays for none of its registers. */
-static FX_ALWAYS_INLINE fxj_status spawn(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
-                                   const void *payload, size_t size, fxj_handle *out) {
-    if (!j || !fn || size > FXJ_PAYLOAD_SIZE || (size && !payload) || (after_count && !after)) return FXJ_INVALID_ARGUMENT;
+static FX_ALWAYS_INLINE fx_jobs_status spawn(fx_jobs_jobs *j, const fx_jobs_handle *after, size_t after_count, fx_jobs_fn fn,
+                                   const void *payload, size_t size, fx_jobs_handle *out) {
+    if (!j || !fn || size > FX_JOBS_PAYLOAD_SIZE || (size && !payload) || (after_count && !after)) return FX_JOBS_INVALID_ARGUMENT;
     if (!j->mt) {
         if (after_count == 0) return alone_spawn(j, fn, payload, size, out);
         return alone_spawn_after(j, after, after_count, fn, payload, size, out);
@@ -1284,8 +1284,8 @@ static FX_ALWAYS_INLINE fxj_status spawn(fxj_jobs *j, const fxj_handle *after, s
     return spawn_shared(j, after, after_count, fn, payload, size, out);
 }
 
-static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
-                                           const void *payload, size_t size, fxj_handle *out) {
+static FX_NOINLINE fx_jobs_status spawn_shared(fx_jobs_jobs *j, const fx_jobs_handle *after, size_t after_count, fx_jobs_fn fn,
+                                           const void *payload, size_t size, fx_jobs_handle *out) {
     ensure_started(j);
 
     uint32_t i = stack_pop(j, &j->free_slots, slot_link);
@@ -1302,9 +1302,9 @@ static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after,
         busy = busy || atomic_load_explicit(&j->movers, SEQ) != 0;
         i = stack_pop(j, &j->free_slots, slot_link);
         if (i != END || !busy) break;
-        fxj_relax();
+        fx_jobs_relax();
     }
-    if (i == END) return FXJ_TOO_MANY_JOBS;
+    if (i == END) return FX_JOBS_TOO_MANY_JOBS;
     slot *s = &j->slots[i];
 
     /* An edge for every dependency not done yet. One that finishes between
@@ -1317,7 +1317,7 @@ static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after,
         if (e == END) {
             if (reserved != END) stack_push_chain(j, &j->free_edges, edge_link, reserved, reserved_last);
             stack_push_chain(j, &j->free_slots, slot_link, i, i);
-            return FXJ_TOO_MANY_EDGES;
+            return FX_JOBS_TOO_MANY_EDGES;
         }
         atomic_store_explicit(&j->edges[e].next, reserved, RELAXED);
         if (reserved == END) reserved_last = e;
@@ -1352,23 +1352,23 @@ static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after,
         enqueue(j, &i, 1);
         wake_for(j, 1);
     }
-    if (out) *out = ((fxj_handle)generation << 32) | i;
-    return FXJ_OK;
+    if (out) *out = ((fx_jobs_handle)generation << 32) | i;
+    return FX_JOBS_OK;
 }
 
-static FX_NOINLINE fxj_status spawn_general(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
-                                            const void *payload, size_t size, fxj_handle *out) {
+static FX_NOINLINE fx_jobs_status spawn_general(fx_jobs_jobs *j, const fx_jobs_handle *after, size_t after_count, fx_jobs_fn fn,
+                                            const void *payload, size_t size, fx_jobs_handle *out) {
     return spawn(j, after, after_count, fn, payload, size, out);
 }
 
 /* The one-thread case straight through, with nothing else in the function
  * to save registers for; every other goes the long way. */
-static FX_ALWAYS_INLINE bool spawn_alone_ok(const fxj_jobs *j, fxj_fn fn, const void *payload, size_t size) {
-    return j && !j->mt && fn && size <= FXJ_PAYLOAD_SIZE && (payload || !size);
+static FX_ALWAYS_INLINE bool spawn_alone_ok(const fx_jobs_jobs *j, fx_jobs_fn fn, const void *payload, size_t size) {
+    return j && !j->mt && fn && size <= FX_JOBS_PAYLOAD_SIZE && (payload || !size);
 }
 
-FX_JOBS_API fxj_status fxj_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
-                                   const void *payload, size_t size, fxj_handle *out) {
+FX_JOBS_API fx_jobs_status fx_jobs_spawn_after(fx_jobs_jobs *j, const fx_jobs_handle *after, size_t after_count, fx_jobs_fn fn,
+                                   const void *payload, size_t size, fx_jobs_handle *out) {
     if (spawn_alone_ok(j, fn, payload, size)) {
         if (after_count == 0) return alone_spawn(j, fn, payload, size, out);
         if (after) return alone_spawn_after(j, after, after_count, fn, payload, size, out);
@@ -1376,14 +1376,14 @@ FX_JOBS_API fxj_status fxj_spawn_after(fxj_jobs *j, const fxj_handle *after, siz
     return spawn_general(j, after, after_count, fn, payload, size, out);
 }
 
-FX_JOBS_API fxj_status fxj_spawn(fxj_jobs *j, fxj_fn fn, const void *payload, size_t size, fxj_handle *out) {
+FX_JOBS_API fx_jobs_status fx_jobs_spawn(fx_jobs_jobs *j, fx_jobs_fn fn, const void *payload, size_t size, fx_jobs_handle *out) {
     if (spawn_alone_ok(j, fn, payload, size)) return alone_spawn(j, fn, payload, size, out);
     return spawn_general(j, NULL, 0, fn, payload, size, out);
 }
 
 /* Up to `n` jobs at once, each the same function and payload: one count
  * update, one queue reservation, one wake-up. How many it made. */
-static uint32_t spawn_many(fxj_jobs *j, fxj_fn fn, const void *payload, size_t size, uint32_t n, fxj_handle *out) {
+static uint32_t spawn_many(fx_jobs_jobs *j, fx_jobs_fn fn, const void *payload, size_t size, uint32_t n, fx_jobs_handle *out) {
     uint32_t made[MAX_HELPERS];
     uint32_t count = 0;
     if (n > MAX_HELPERS) n = MAX_HELPERS;
@@ -1393,7 +1393,7 @@ static uint32_t spawn_many(fxj_jobs *j, fxj_fn fn, const void *payload, size_t s
         slot *s = &j->slots[i];
         s->fn = fn;
         copy_bytes(s->payload, payload, size);
-        out[count] = ((fxj_handle)gen_of(atomic_load_explicit(&s->state, RELAXED)) << 32) | i;
+        out[count] = ((fx_jobs_handle)gen_of(atomic_load_explicit(&s->state, RELAXED)) << 32) | i;
         made[count++] = i;
     }
     if (!count) return 0;
@@ -1407,56 +1407,56 @@ static uint32_t spawn_many(fxj_jobs *j, fxj_fn fn, const void *payload, size_t s
  * Asking and waiting
  * ------------------------------------------------------------------------ */
 
-FX_JOBS_API int fxj_is_done(const fxj_jobs *j, fxj_handle h) {
+FX_JOBS_API int fx_jobs_is_done(const fx_jobs_jobs *j, fx_jobs_handle h) {
     if (!j) return 1;
     return handle_done(j, h);
 }
 
-FX_JOBS_API uint32_t fxj_pending(const fxj_jobs *j) {
+FX_JOBS_API uint32_t fx_jobs_pending(const fx_jobs_jobs *j) {
     if (!j) return 0;
     if (!j->mt) return LD(&j->tallies[0].spawned) - LD(&j->tallies[0].done);
     return live_jobs(j);
 }
 
-static inline bool all_done(fxj_jobs *j) {
+static inline bool all_done(fx_jobs_jobs *j) {
     if (!j->mt) return LD(&j->tallies[0].spawned) == LD(&j->tallies[0].done);
     return all_finished(j);
 }
 
-static FX_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h);
+static FX_NOINLINE fx_jobs_status wait_shared(fx_jobs_jobs *j, fx_jobs_handle h);
 
-FX_JOBS_API fxj_status fxj_wait(fxj_jobs *j, fxj_handle h) {
-    if (!j) return FXJ_INVALID_ARGUMENT;
+FX_JOBS_API fx_jobs_status fx_jobs_wait(fx_jobs_jobs *j, fx_jobs_handle h) {
+    if (!j) return FX_JOBS_INVALID_ARGUMENT;
     if (!j->mt) {
         for (;;) {
-            if (alone_done(j, h)) return FXJ_OK;
+            if (alone_done(j, h)) return FX_JOBS_OK;
             uint32_t i = alone_take(j);
-            if (i == END) return FXJ_DEADLOCK;
+            if (i == END) return FX_JOBS_DEADLOCK;
             alone_run(j, i);
         }
     }
     return wait_shared(j, h);
 }
 
-static FX_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h) {
-    if (handle_done(j, h)) return FXJ_OK;
+static FX_NOINLINE fx_jobs_status wait_shared(fx_jobs_jobs *j, fx_jobs_handle h) {
+    if (handle_done(j, h)) return FX_JOBS_OK;
     spinner sp;
     spin_start(&sp);
     for (;;) {
         uint32_t i = take(j);
         if (i != END) {
             run_chain(j, i, &j->tallies[0]);
-            if (handle_done(j, h)) return FXJ_OK;
+            if (handle_done(j, h)) return FX_JOBS_OK;
             spin_start(&sp);
             continue;
         }
-        if (handle_done(j, h)) return FXJ_OK;
-        if (!j->mt) return FXJ_DEADLOCK;
+        if (handle_done(j, h)) return FX_JOBS_OK;
+        if (!j->mt) return FX_JOBS_DEADLOCK;
         if (spin_more(j, &sp)) continue;
 
         /* Asleep until this slot's job finishes, or - with no workers -
          * until there is something to run. */
-        slot *s = &j->slots[FXJ_HANDLE_INDEX(h)];
+        slot *s = &j->slots[FX_JOBS_HANDLE_INDEX(h)];
         atomic_fetch_add_explicit(&s->waiters, 1, SEQ);
         lock_take(&j->done_lock);
         atomic_fetch_add_explicit(&j->parked_waiters, 1, SEQ);
@@ -1468,33 +1468,33 @@ static FX_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h) {
     }
 }
 
-static FX_NOINLINE fxj_status wait_all_shared(fxj_jobs *j);
+static FX_NOINLINE fx_jobs_status wait_all_shared(fx_jobs_jobs *j);
 
-FX_JOBS_API fxj_status fxj_wait_all(fxj_jobs *j) {
-    if (!j) return FXJ_INVALID_ARGUMENT;
+FX_JOBS_API fx_jobs_status fx_jobs_wait_all(fx_jobs_jobs *j) {
+    if (!j) return FX_JOBS_INVALID_ARGUMENT;
     if (!j->mt) {
         for (;;) {
-            if (LD(&j->tallies[0].spawned) == LD(&j->tallies[0].done)) return FXJ_OK;
+            if (LD(&j->tallies[0].spawned) == LD(&j->tallies[0].done)) return FX_JOBS_OK;
             uint32_t i = alone_take(j);
-            if (i == END) return FXJ_DEADLOCK;
+            if (i == END) return FX_JOBS_DEADLOCK;
             alone_run(j, i);
         }
     }
     return wait_all_shared(j);
 }
 
-static FX_NOINLINE fxj_status wait_all_shared(fxj_jobs *j) {
+static FX_NOINLINE fx_jobs_status wait_all_shared(fx_jobs_jobs *j) {
     spinner sp;
     spin_start(&sp);
     for (;;) {
-        if (all_done(j)) return FXJ_OK;
+        if (all_done(j)) return FX_JOBS_OK;
         uint32_t i = take(j);
         if (i != END) {
             run_chain(j, i, &j->tallies[0]);
             spin_start(&sp);
             continue;
         }
-        if (!j->mt) return all_done(j) ? FXJ_OK : FXJ_DEADLOCK;
+        if (!j->mt) return all_done(j) ? FX_JOBS_OK : FX_JOBS_DEADLOCK;
         if (spin_more(j, &sp)) continue;
 
         atomic_fetch_add_explicit(&j->all_waiters, 1, SEQ);
@@ -1508,7 +1508,7 @@ static FX_NOINLINE fxj_status wait_all_shared(fxj_jobs *j) {
     }
 }
 
-FX_JOBS_API int fxj_run_one(fxj_jobs *j) {
+FX_JOBS_API int fx_jobs_run_one(fx_jobs_jobs *j) {
     if (!j) return 0;
     if (!j->mt) {
         uint32_t i = alone_take(j);
@@ -1527,9 +1527,9 @@ FX_JOBS_API int fxj_run_one(fxj_jobs *j) {
     return 1;
 }
 
-FX_JOBS_API size_t fxj_run_up_to(fxj_jobs *j, size_t limit) {
+FX_JOBS_API size_t fx_jobs_run_up_to(fx_jobs_jobs *j, size_t limit) {
     size_t ran = 0;
-    while (ran < limit && fxj_run_one(j)) ran++;
+    while (ran < limit && fx_jobs_run_one(j)) ran++;
     return ran;
 }
 
@@ -1538,7 +1538,7 @@ FX_JOBS_API size_t fxj_run_up_to(fxj_jobs *j, size_t limit) {
  * ------------------------------------------------------------------------ */
 
 typedef struct range {
-    fxj_range_fn fn;
+    fx_jobs_range_fn fn;
     void *context;
     size_t count;
     size_t grain;
@@ -1563,14 +1563,14 @@ static void range_helper(void *payload) {
     range_run(r);
 }
 
-FX_JOBS_API void fxj_for_each(fxj_jobs *j, size_t count, size_t chunk, fxj_range_fn fn, void *context) {
+FX_JOBS_API void fx_jobs_for_each(fx_jobs_jobs *j, size_t count, size_t chunk, fx_jobs_range_fn fn, void *context) {
     if (!j || !fn || count == 0) return;
     size_t grain = chunk ? chunk : 1;
     size_t chunks = count / grain + (count % grain != 0);
     uint32_t workers = 0;
-    if (chunks > 1 && fxj_worker_count(j) != 0) {
+    if (chunks > 1 && fx_jobs_worker_count(j) != 0) {
         ensure_started(j);
-        workers = fxj_worker_count(j);
+        workers = fx_jobs_worker_count(j);
     }
     if (workers == 0) {
         for (size_t begin = 0; begin < count;) {
@@ -1591,11 +1591,11 @@ FX_JOBS_API void fxj_for_each(fxj_jobs *j, size_t count, size_t chunk, fxj_range
 
     /* The caller is one of the hands, so one helper fewer than chunks. */
     size_t wanted = chunks - 1 < workers ? chunks - 1 : workers;
-    fxj_handle helpers[MAX_HELPERS];
+    fx_jobs_handle helpers[MAX_HELPERS];
     range *self = &r;
     uint32_t made = spawn_many(j, range_helper, &self, sizeof self, (uint32_t)wanted, helpers);
 
     range_run(&r);
     /* The helpers hold a pointer to `r`: none may still be running. */
-    for (uint32_t k = 0; k < made; k++) (void)fxj_wait(j, helpers[k]);
+    for (uint32_t k = 0; k < made; k++) (void)fx_jobs_wait(j, helpers[k]);
 }

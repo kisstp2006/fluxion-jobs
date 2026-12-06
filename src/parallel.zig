@@ -45,7 +45,7 @@ pub fn forEach(
         }
     };
     var copy = context;
-    native.fxj_for_each(jobs.core, count, chunk, Shim.run, @ptrCast(&copy));
+    native.fx_jobs_for_each(jobs.core, count, chunk, Shim.run, @ptrCast(&copy));
 }
 
 /// `forEach` over a slice, with the chunk handed over as a slice.
