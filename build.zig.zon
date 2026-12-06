@@ -7,8 +7,8 @@
     .fingerprint = 0xe5f271c1b181414,
     .dependencies = .{
         .fluxion_id = .{
-            .url = "git+https://github.com/kisstp2006/fluxion-id#5a45bef918dbc0149e2f4e7759eb2a5cdf335264",
-            .hash = "fluxion_id-0.2.1--9Hv-rMUBQBd1AAinOPMg9zvCuy4edjE0JzrzEthmJMG",
+            .url = "git+https://github.com/kisstp2006/fluxion-id#fae20ddf8bf1c4333b69966f88c1b9c5ed4afb52",
+            .hash = "fluxion_id-0.2.1--9Hv-lpKBQC0jdhMA4gUcf1w1IJXWtMwlj_d25CRVVlB",
         },
     },
     .paths = .{
