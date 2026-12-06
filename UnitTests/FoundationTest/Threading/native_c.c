@@ -11,6 +11,7 @@
 # define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "fluxion_test.h"
 #include "fluxion_jobs.h"
 
 #include <stdatomic.h>
@@ -47,15 +48,6 @@ static void thread_run(test_thread *t, trampoline *tr) { pthread_create(t, NULL,
 static void thread_join(test_thread t) { pthread_join(t, NULL); }
 #endif
 
-static int failures = 0;
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        if (!(cond)) {                                                           \
-            fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, #cond);   \
-            failures++;                                                          \
-        }                                                                        \
-    } while (0)
-
 /* ------------------------------------------------------------------------
  * Jobs
  * ------------------------------------------------------------------------ */
@@ -70,7 +62,7 @@ typedef struct stamp_job {
     uint32_t *at;
 } stamp_job;
 
-__attribute__((unused)) static void stamp(void *payload) {
+FX_MAYBE_UNUSED static void stamp(void *payload) {
     stamp_job *s = (stamp_job *)payload;
     *s->at = atomic_fetch_add_explicit(s->clock, 1, memory_order_relaxed) + 1;
 }
@@ -85,7 +77,7 @@ static fxj_jobs *make(uint32_t workers, uint32_t flags, uint32_t capacity, uint3
     o.spin_us = spin_us;
     fxj_jobs *j = NULL;
     fxj_status s = fxj_create(&o, &j);
-    CHECK(s == FXJ_OK && j != NULL);
+    FX_CHECK(s == FXJ_OK && j != NULL);
     return j;
 }
 
@@ -100,14 +92,14 @@ static void test_basics(uint32_t workers, uint32_t flags) {
     _Atomic uint32_t counter = 0;
     _Atomic uint32_t *p = &counter;
     fxj_handle h = 0;
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &h) == FXJ_OK);
-    CHECK(h != FXJ_HANDLE_NONE);
-    CHECK(fxj_wait(j, h) == FXJ_OK);
-    CHECK(atomic_load(&counter) == 1);
-    CHECK(fxj_is_done(j, h));
-    CHECK(fxj_pending(j) == 0);
-    CHECK(fxj_is_done(j, FXJ_HANDLE_NONE));
-    CHECK(fxj_wait(j, FXJ_HANDLE_NONE) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &h) == FXJ_OK);
+    FX_CHECK(h != FXJ_HANDLE_NONE);
+    FX_CHECK(fxj_wait(j, h) == FXJ_OK);
+    FX_CHECK(atomic_load(&counter) == 1);
+    FX_CHECK(fxj_is_done(j, h));
+    FX_CHECK(fxj_pending(j) == 0);
+    FX_CHECK(fxj_is_done(j, FXJ_HANDLE_NONE));
+    FX_CHECK(fxj_wait(j, FXJ_HANDLE_NONE) == FXJ_OK);
 
     /* A chain, in order, and a fan-in after all of it. */
     uint32_t at[100] = {0};
@@ -115,91 +107,91 @@ static void test_basics(uint32_t workers, uint32_t flags) {
     fxj_handle prev = FXJ_HANDLE_NONE;
     for (int i = 0; i < 50; i++) {
         stamp_job s = {&clock, &at[i]};
-        CHECK(fxj_spawn_after(j, &prev, 1, stamp, &s, sizeof s, &prev) == FXJ_OK);
+        FX_CHECK(fxj_spawn_after(j, &prev, 1, stamp, &s, sizeof s, &prev) == FXJ_OK);
     }
-    CHECK(fxj_wait(j, prev) == FXJ_OK);
-    for (int i = 0; i < 50; i++) CHECK(at[i] == (uint32_t)i + 1);
+    FX_CHECK(fxj_wait(j, prev) == FXJ_OK);
+    for (int i = 0; i < 50; i++) FX_CHECK(at[i] == (uint32_t)i + 1);
 
     fxj_handle leaves[40];
     for (int i = 0; i < 40; i++) {
         stamp_job s = {&clock, &at[50 + i]};
-        CHECK(fxj_spawn(j, stamp, &s, sizeof s, &leaves[i]) == FXJ_OK);
+        FX_CHECK(fxj_spawn(j, stamp, &s, sizeof s, &leaves[i]) == FXJ_OK);
     }
     stamp_job last = {&clock, &at[99]};
     fxj_handle join;
-    CHECK(fxj_spawn_after(j, leaves, 40, stamp, &last, sizeof last, &join) == FXJ_OK);
-    CHECK(fxj_wait(j, join) == FXJ_OK);
-    CHECK(at[99] == 91);
-    for (int i = 0; i < 40; i++) CHECK(fxj_is_done(j, leaves[i]));
+    FX_CHECK(fxj_spawn_after(j, leaves, 40, stamp, &last, sizeof last, &join) == FXJ_OK);
+    FX_CHECK(fxj_wait(j, join) == FXJ_OK);
+    FX_CHECK(at[99] == 91);
+    for (int i = 0; i < 40; i++) FX_CHECK(fxj_is_done(j, leaves[i]));
 
     /* Bad arguments say so. */
     unsigned char big[FXJ_PAYLOAD_SIZE + 1] = {0};
-    CHECK(fxj_spawn(j, add_one, big, sizeof big, &h) == FXJ_INVALID_ARGUMENT);
-    CHECK(fxj_spawn(j, NULL, NULL, 0, &h) == FXJ_INVALID_ARGUMENT);
+    FX_CHECK(fxj_spawn(j, add_one, big, sizeof big, &h) == FXJ_INVALID_ARGUMENT);
+    FX_CHECK(fxj_spawn(j, NULL, NULL, 0, &h) == FXJ_INVALID_ARGUMENT);
 
-    CHECK(fxj_wait_all(j) == FXJ_OK);
-    CHECK(fxj_pending(j) == 0);
+    FX_CHECK(fxj_wait_all(j) == FXJ_OK);
+    FX_CHECK(fxj_pending(j) == 0);
     fxj_destroy(j);
 }
 
 static void test_alone(void) {
     fxj_jobs *j = make(0, 0, 3, 2, 0);
-    CHECK(fxj_worker_count(j) == 0);
+    FX_CHECK(fxj_worker_count(j) == 0);
     _Atomic uint32_t counter = 0;
     _Atomic uint32_t *p = &counter;
     fxj_handle a, b, c, h;
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &b) == FXJ_OK);
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &c) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &b) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &c) == FXJ_OK);
     /* Spawned, not run; and full. */
-    CHECK(atomic_load(&counter) == 0);
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &h) == FXJ_TOO_MANY_JOBS);
-    CHECK(fxj_run_up_to(j, 2) == 2);
-    CHECK(atomic_load(&counter) == 2);
-    CHECK(fxj_pending(j) == 1);
-    CHECK(fxj_run_one(j) == 1);
-    CHECK(fxj_run_one(j) == 0);
+    FX_CHECK(atomic_load(&counter) == 0);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &h) == FXJ_TOO_MANY_JOBS);
+    FX_CHECK(fxj_run_up_to(j, 2) == 2);
+    FX_CHECK(atomic_load(&counter) == 2);
+    FX_CHECK(fxj_pending(j) == 1);
+    FX_CHECK(fxj_run_one(j) == 1);
+    FX_CHECK(fxj_run_one(j) == 0);
     fxj_destroy(j);
 
     /* Three dependencies, two edges: refused, with the slot and the edges it
      * took given back, so two dependencies work after. */
     j = make(0, 0, 8, 2, 0);
     counter = 0;
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &b) == FXJ_OK);
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &c) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &b) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &c) == FXJ_OK);
     fxj_handle three[3] = {a, b, c};
-    CHECK(fxj_spawn_after(j, three, 3, add_one, &p, sizeof p, &h) == FXJ_TOO_MANY_EDGES);
-    CHECK(fxj_pending(j) == 3);
-    CHECK(fxj_spawn_after(j, three, 2, add_one, &p, sizeof p, &h) == FXJ_OK);
+    FX_CHECK(fxj_spawn_after(j, three, 3, add_one, &p, sizeof p, &h) == FXJ_TOO_MANY_EDGES);
+    FX_CHECK(fxj_pending(j) == 3);
+    FX_CHECK(fxj_spawn_after(j, three, 2, add_one, &p, sizeof p, &h) == FXJ_OK);
     /* A dependency already done, and none, cost no edge. */
     fxj_handle done_ones[2] = {FXJ_HANDLE_NONE, FXJ_HANDLE_NONE};
-    CHECK(fxj_run_one(j) == 1);
+    FX_CHECK(fxj_run_one(j) == 1);
     done_ones[1] = a;
-    CHECK(fxj_spawn_after(j, done_ones, 2, add_one, &p, sizeof p, NULL) == FXJ_OK);
-    CHECK(fxj_wait(j, h) == FXJ_OK);
-    CHECK(fxj_wait_all(j) == FXJ_OK);
-    CHECK(atomic_load(&counter) == 5);
+    FX_CHECK(fxj_spawn_after(j, done_ones, 2, add_one, &p, sizeof p, NULL) == FXJ_OK);
+    FX_CHECK(fxj_wait(j, h) == FXJ_OK);
+    FX_CHECK(fxj_wait_all(j) == FXJ_OK);
+    FX_CHECK(atomic_load(&counter) == 5);
 
     /* The same dependency three times, two edges: refused and undone, the
      * newest attach first; twice works after. */
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
     fxj_handle same[3] = {a, a, a};
-    CHECK(fxj_spawn_after(j, same, 3, add_one, &p, sizeof p, &h) == FXJ_TOO_MANY_EDGES);
-    CHECK(fxj_spawn_after(j, same, 2, add_one, &p, sizeof p, &h) == FXJ_OK);
-    CHECK(fxj_run_one(j) == 1);
-    CHECK(fxj_is_done(j, a) && !fxj_is_done(j, h));
-    CHECK(fxj_wait(j, h) == FXJ_OK);
-    CHECK(atomic_load(&counter) == 7);
+    FX_CHECK(fxj_spawn_after(j, same, 3, add_one, &p, sizeof p, &h) == FXJ_TOO_MANY_EDGES);
+    FX_CHECK(fxj_spawn_after(j, same, 2, add_one, &p, sizeof p, &h) == FXJ_OK);
+    FX_CHECK(fxj_run_one(j) == 1);
+    FX_CHECK(fxj_is_done(j, a) && !fxj_is_done(j, h));
+    FX_CHECK(fxj_wait(j, h) == FXJ_OK);
+    FX_CHECK(atomic_load(&counter) == 7);
 
     /* What a job makes ready waits for the next run, one job at a time. */
-    CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
+    FX_CHECK(fxj_spawn(j, add_one, &p, sizeof p, &a) == FXJ_OK);
     fxj_handle one[1] = {a};
-    CHECK(fxj_spawn_after(j, one, 1, add_one, &p, sizeof p, &b) == FXJ_OK);
-    CHECK(fxj_run_one(j) == 1);
-    CHECK(!fxj_is_done(j, b) && fxj_pending(j) == 1);
-    CHECK(fxj_run_one(j) == 1);
-    CHECK(fxj_is_done(j, b) && fxj_pending(j) == 0);
+    FX_CHECK(fxj_spawn_after(j, one, 1, add_one, &p, sizeof p, &b) == FXJ_OK);
+    FX_CHECK(fxj_run_one(j) == 1);
+    FX_CHECK(!fxj_is_done(j, b) && fxj_pending(j) == 1);
+    FX_CHECK(fxj_run_one(j) == 1);
+    FX_CHECK(fxj_is_done(j, b) && fxj_pending(j) == 0);
     fxj_destroy(j);
 }
 
@@ -219,9 +211,9 @@ static void test_deadlock(void) {
     fxj_handle h;
     fxj_status result = FXJ_OK;
     self_wait s = {j, &h, &result};
-    CHECK(fxj_spawn(j, wait_on_self, &s, sizeof s, &h) == FXJ_OK);
-    CHECK(fxj_wait(j, h) == FXJ_OK);
-    CHECK(result == FXJ_DEADLOCK);
+    FX_CHECK(fxj_spawn(j, wait_on_self, &s, sizeof s, &h) == FXJ_OK);
+    FX_CHECK(fxj_wait(j, h) == FXJ_OK);
+    FX_CHECK(result == FXJ_DEADLOCK);
     fxj_destroy(j);
 }
 
@@ -241,8 +233,8 @@ static void check_for_each(fxj_jobs *j, size_t count, size_t grain) {
     _Atomic uint32_t *hits = (_Atomic uint32_t *)calloc(count ? count : 1, sizeof *hits);
     cover c = {hits, grain ? grain : 1, 0};
     fxj_for_each(j, count, grain, mark, &c);
-    for (size_t i = 0; i < count; i++) CHECK(atomic_load(&hits[i]) == 1);
-    CHECK(atomic_load(&c.bad) == 0);
+    for (size_t i = 0; i < count; i++) FX_CHECK(atomic_load(&hits[i]) == 1);
+    FX_CHECK(atomic_load(&c.bad) == 0);
     free((void *)hits);
 }
 
@@ -254,7 +246,7 @@ static void test_for_each(uint32_t workers, uint32_t flags) {
     check_for_each(j, 10000, 0);
     check_for_each(j, 5, 100);
     check_for_each(j, 1000, 1);
-    CHECK(fxj_pending(j) == 0);
+    FX_CHECK(fxj_pending(j) == 0);
     fxj_destroy(j);
 
     /* No slot free for a helper: the caller does it all. */
@@ -308,22 +300,22 @@ static void test_allocator(void) {
     o.allocator.free = count_free;
     o.allocator.context = &c;
     fxj_jobs *j = NULL;
-    CHECK(fxj_create(&o, &j) == FXJ_OK);
+    FX_CHECK(fxj_create(&o, &j) == FXJ_OK);
     _Atomic uint32_t counter = 0;
     _Atomic uint32_t *p = &counter;
     for (int i = 0; i < 1000; i++) {
         fxj_status s;
         while ((s = fxj_spawn(j, add_one, &p, sizeof p, NULL)) == FXJ_TOO_MANY_JOBS) fxj_run_one(j);
-        CHECK(s == FXJ_OK);
+        FX_CHECK(s == FXJ_OK);
     }
     fxj_destroy(j); /* finishes them */
-    CHECK(atomic_load(&counter) == 1000);
-    CHECK(atomic_load(&c.allocs) == 1 && atomic_load(&c.frees) == 1);
+    FX_CHECK(atomic_load(&counter) == 1000);
+    FX_CHECK(atomic_load(&c.allocs) == 1 && atomic_load(&c.frees) == 1);
 
     o.allocator.alloc = refuse;
-    CHECK(fxj_create(&o, &j) == FXJ_OUT_OF_MEMORY);
-    CHECK(j == NULL);
-    CHECK(fxj_create(NULL, &j) == FXJ_INVALID_ARGUMENT);
+    FX_CHECK(fxj_create(&o, &j) == FXJ_OUT_OF_MEMORY);
+    FX_CHECK(j == NULL);
+    FX_CHECK(fxj_create(NULL, &j) == FXJ_INVALID_ARGUMENT);
 }
 
 #endif /* !FXJ_STRESS_ONLY */
@@ -428,11 +420,11 @@ static void stress_graph(uint32_t workers, uint32_t spin_us, uint32_t capacity, 
         thread_run(&t[k], &tr[k]);
     }
     for (uint32_t k = 0; k < THREADS; k++) thread_join(t[k]);
-    CHECK(fxj_wait_all(j) == FXJ_OK);
-    CHECK(atomic_load(&g.ran) == GRAPH_JOBS);
-    CHECK(atomic_load(&g.violations) == 0);
-    CHECK(fxj_pending(j) == 0);
-    for (uint32_t i = 0; i < GRAPH_JOBS; i++) CHECK(fxj_is_done(j, handles[i]));
+    FX_CHECK(fxj_wait_all(j) == FXJ_OK);
+    FX_CHECK(atomic_load(&g.ran) == GRAPH_JOBS);
+    FX_CHECK(atomic_load(&g.violations) == 0);
+    FX_CHECK(fxj_pending(j) == 0);
+    for (uint32_t i = 0; i < GRAPH_JOBS; i++) FX_CHECK(fxj_is_done(j, handles[i]));
     fxj_destroy(j);
     free(handles);
     free(g.nodes);
@@ -494,8 +486,8 @@ static void stress_nested(uint32_t workers, uint32_t spin_us) {
     }
     for (int k = 0; k < THREADS; k++) thread_join(t[k]);
     /* Each outside thread: 4 rounds of (32 leaves x 64) + 1000. */
-    CHECK(atomic_load(&counter) == THREADS * 4u * (32u * 64u + 1000u));
-    CHECK(fxj_pending(j) == 0);
+    FX_CHECK(atomic_load(&counter) == THREADS * 4u * (32u * 64u + 1000u));
+    FX_CHECK(fxj_pending(j) == 0);
     fxj_destroy(j);
 }
 
@@ -527,7 +519,7 @@ static void stress_waiters(uint32_t workers, uint32_t spin_us) {
     _Atomic uint32_t gate = 0;
     slow s = {&gate};
     fxj_handle h[JOBS];
-    for (int k = 0; k < JOBS; k++) CHECK(fxj_spawn(j, wait_for_gate, &s, sizeof s, &h[k]) == FXJ_OK);
+    for (int k = 0; k < JOBS; k++) FX_CHECK(fxj_spawn(j, wait_for_gate, &s, sizeof s, &h[k]) == FXJ_OK);
     waiter_arg w = {j, h, JOBS};
     trampoline tr[THREADS];
     test_thread t[THREADS];
@@ -543,7 +535,7 @@ static void stress_waiters(uint32_t workers, uint32_t spin_us) {
 #endif
     atomic_store_explicit(&gate, 1, memory_order_release);
     for (int k = 0; k < THREADS; k++) thread_join(t[k]);
-    for (int k = 0; k < JOBS; k++) CHECK(fxj_is_done(j, h[k]));
+    for (int k = 0; k < JOBS; k++) FX_CHECK(fxj_is_done(j, h[k]));
     fxj_destroy(j);
 }
 
@@ -559,7 +551,7 @@ static void stress_lifecycle(uint32_t spin_us) {
             while (fxj_spawn(j, add_one, &p, sizeof p, NULL) != FXJ_OK) fxj_run_one(j);
         }
         fxj_destroy(j);
-        CHECK(atomic_load(&counter) == n);
+        FX_CHECK(atomic_load(&counter) == n);
     }
 }
 
@@ -572,18 +564,18 @@ static void stress_one_slot(uint32_t workers, uint32_t spin_us) {
     for (int k = 0; k < 2000; k++) {
         fxj_handle h;
         fxj_status s = fxj_spawn(j, add_one, &p, sizeof p, &h);
-        CHECK(s == FXJ_OK);
+        FX_CHECK(s == FXJ_OK);
         if (s != FXJ_OK) break;
         fxj_wait(j, h);
     }
-    CHECK(atomic_load(&counter) == 2000);
+    FX_CHECK(atomic_load(&counter) == 2000);
     fxj_destroy(j);
 }
 
 static void stress(int rounds) {
     uint32_t cores = fxj_cpu_count();
     uint32_t many = cores > 2 ? cores - 1 : 2;
-    for (int r = 0; r < rounds && failures == 0; r++) {
+    for (int r = 0; r < rounds && fx_test_failures == 0; r++) {
         uint32_t seed = (uint32_t)r + 1;
         /* No spin: every idle moment is a sleep, every finish may wake. */
         stress_graph(many, 0, 256, seed);
@@ -606,9 +598,9 @@ static void stress(int rounds) {
 int main(int argc, char **argv) {
     int rounds = argc > 1 ? atoi(argv[1]) : 3;
     if (rounds < 1) rounds = 1;
-    CHECK(fxj_abi_version() == FXJ_ABI_VERSION);
+    FX_CHECK(fxj_abi_version() == FXJ_ABI_VERSION);
 #if !defined(FXJ_STRESS_ONLY)
-    CHECK(fxj_cpu_count() >= 1);
+    FX_CHECK(fxj_cpu_count() >= 1);
     test_basics(0, 0);
     test_basics(0, FXJ_THREAD_SAFE);
     test_basics(2, FXJ_THREAD_SAFE);
@@ -621,10 +613,6 @@ int main(int argc, char **argv) {
     test_allocator();
 #endif
     if (fxj_threads_available()) stress(rounds);
-    if (failures) {
-        fprintf(stderr, "%d failed\n", failures);
-        return 1;
-    }
-    printf("fluxion-jobs C tests: ok (%d stress rounds)\n", rounds);
-    return 0;
+    printf("fluxion-jobs C tests: %d stress rounds\n", rounds);
+    return fx_test_result("fluxion-jobs C tests");
 }

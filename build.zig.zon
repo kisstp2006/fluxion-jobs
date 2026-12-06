@@ -10,6 +10,10 @@
             .url = "git+https://github.com/kisstp2006/fluxion-id#ade60239f5825dd33b7f71caf6b3aacf97775deb",
             .hash = "fluxion_id-0.2.1--9Hv-pOyBQB7Sc-r0XdVgmAEMIg0sg2jkKAqzQ0QTK0-",
         },
+        .fluxion_foundation = .{
+            .url = "git+https://github.com/kisstp2006/fluxion-foundation#e6d840da6883e2604f55a140177b3cc8814498c1",
+            .hash = "fluxion_foundation-0.1.0-mkzx8FxDAAC21koYy6Gfa0wpFwQV0-8AuOrBLZsegVpZ",
+        },
     },
     .paths = .{
         "build.zig",

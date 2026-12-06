@@ -43,16 +43,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(_WIN32) && defined(FX_JOBS_SHARED)
-# if defined(FX_JOBS_BUILD)
-#  define FX_JOBS_API __declspec(dllexport)
-# else
-#  define FX_JOBS_API __declspec(dllimport)
-# endif
-#elif defined(__GNUC__)
-# define FX_JOBS_API __attribute__((visibility("default")))
-#else
+#include "fluxion_basics.h"
+
+#if !defined(FX_JOBS_SHARED)
 # define FX_JOBS_API
+#elif defined(FX_JOBS_BUILD)
+# define FX_JOBS_API FX_EXPORT
+#else
+# define FX_JOBS_API FX_IMPORT
 #endif
 
 #ifdef __cplusplus

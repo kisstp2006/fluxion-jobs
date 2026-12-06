@@ -120,16 +120,6 @@ typedef int fxj_thread;
 # define fxj_relax() ((void)0)
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
-# define FXJ_INLINE inline __attribute__((always_inline))
-# define FXJ_NOINLINE __attribute__((noinline))
-# define FXJ_LIKELY(x) __builtin_expect(!!(x), 1)
-#else
-# define FXJ_INLINE inline
-# define FXJ_NOINLINE
-# define FXJ_LIKELY(x) (x)
-#endif
-
 #define END 0xffffffffu
 
 /* Start fetching a slot this thread is about to write. */
@@ -814,7 +804,7 @@ static inline uint32_t alone_finish(fxj_jobs *j, uint32_t i, bool chain) {
     uint64_t old = LD(&s->state);
     ST(&s->state, ((uint64_t)next_generation((uint32_t)gen_of(old)) << 32) | END);
     /* Most jobs have nothing waiting on them. */
-    uint32_t next_run = FXJ_LIKELY((uint32_t)old == END) ? END : alone_release(j, (uint32_t)old, chain);
+    uint32_t next_run = FX_LIKELY((uint32_t)old == END) ? END : alone_release(j, (uint32_t)old, chain);
     uint64_t h = LD(&j->free_slots);
     ST(&s->next_free, (uint32_t)h);
     ST(&j->free_slots, (h & HIGH_HALF) | i);
@@ -1229,7 +1219,7 @@ static inline fxj_status alone_spawn(fxj_jobs *j, fxj_fn fn, const void *payload
  * attach succeeds. Edges are taken as it goes; run out, and the attaches
  * made are undone - newest first, each the head of its dependency's list -
  * and the edges relinked as they were. */
-static FXJ_NOINLINE fxj_status alone_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
+static FX_NOINLINE fxj_status alone_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                                 const void *payload, size_t size, fxj_handle *out) {
     uint64_t head = LD(&j->free_slots);
     uint32_t i = (uint32_t)head;
@@ -1279,12 +1269,12 @@ static FXJ_NOINLINE fxj_status alone_spawn_after(fxj_jobs *j, const fxj_handle *
     return FXJ_OK;
 }
 
-static FXJ_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
+static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                            const void *payload, size_t size, fxj_handle *out);
 
 /* The checks, and the one-thread case without dependencies inline; the rest
  * out of line, so that case pays for none of its registers. */
-static FXJ_INLINE fxj_status spawn(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
+static FX_ALWAYS_INLINE fxj_status spawn(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                    const void *payload, size_t size, fxj_handle *out) {
     if (!j || !fn || size > FXJ_PAYLOAD_SIZE || (size && !payload) || (after_count && !after)) return FXJ_INVALID_ARGUMENT;
     if (!j->mt) {
@@ -1294,7 +1284,7 @@ static FXJ_INLINE fxj_status spawn(fxj_jobs *j, const fxj_handle *after, size_t 
     return spawn_shared(j, after, after_count, fn, payload, size, out);
 }
 
-static FXJ_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
+static FX_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                            const void *payload, size_t size, fxj_handle *out) {
     ensure_started(j);
 
@@ -1366,14 +1356,14 @@ static FXJ_NOINLINE fxj_status spawn_shared(fxj_jobs *j, const fxj_handle *after
     return FXJ_OK;
 }
 
-static FXJ_NOINLINE fxj_status spawn_general(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
+static FX_NOINLINE fxj_status spawn_general(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                             const void *payload, size_t size, fxj_handle *out) {
     return spawn(j, after, after_count, fn, payload, size, out);
 }
 
 /* The one-thread case straight through, with nothing else in the function
  * to save registers for; every other goes the long way. */
-static FXJ_INLINE bool spawn_alone_ok(const fxj_jobs *j, fxj_fn fn, const void *payload, size_t size) {
+static FX_ALWAYS_INLINE bool spawn_alone_ok(const fxj_jobs *j, fxj_fn fn, const void *payload, size_t size) {
     return j && !j->mt && fn && size <= FXJ_PAYLOAD_SIZE && (payload || !size);
 }
 
@@ -1433,7 +1423,7 @@ static inline bool all_done(fxj_jobs *j) {
     return all_finished(j);
 }
 
-static FXJ_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h);
+static FX_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h);
 
 FX_JOBS_API fxj_status fxj_wait(fxj_jobs *j, fxj_handle h) {
     if (!j) return FXJ_INVALID_ARGUMENT;
@@ -1448,7 +1438,7 @@ FX_JOBS_API fxj_status fxj_wait(fxj_jobs *j, fxj_handle h) {
     return wait_shared(j, h);
 }
 
-static FXJ_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h) {
+static FX_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h) {
     if (handle_done(j, h)) return FXJ_OK;
     spinner sp;
     spin_start(&sp);
@@ -1478,7 +1468,7 @@ static FXJ_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h) {
     }
 }
 
-static FXJ_NOINLINE fxj_status wait_all_shared(fxj_jobs *j);
+static FX_NOINLINE fxj_status wait_all_shared(fxj_jobs *j);
 
 FX_JOBS_API fxj_status fxj_wait_all(fxj_jobs *j) {
     if (!j) return FXJ_INVALID_ARGUMENT;
@@ -1493,7 +1483,7 @@ FX_JOBS_API fxj_status fxj_wait_all(fxj_jobs *j) {
     return wait_all_shared(j);
 }
 
-static FXJ_NOINLINE fxj_status wait_all_shared(fxj_jobs *j) {
+static FX_NOINLINE fxj_status wait_all_shared(fxj_jobs *j) {
     spinner sp;
     spin_start(&sp);
     for (;;) {

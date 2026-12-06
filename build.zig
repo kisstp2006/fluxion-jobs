@@ -94,6 +94,7 @@ pub fn build(b: *std.Build) void {
     const static = b.addLibrary(.{ .name = "fluxion_jobs_static", .linkage = .static, .root_module = cModule(b, target, core_optimize, false) });
     const shared = b.addLibrary(.{ .name = "fluxion_jobs", .linkage = .dynamic, .root_module = cModule(b, target, core_optimize, true) });
     shared.installHeader(b.path("Code/Foundation/Threading/fluxion_jobs.h"), "fluxion_jobs.h");
+    shared.installHeader(b.dependency("fluxion_foundation", .{}).path("Code/Foundation/Basics/fluxion_basics.h"), "fluxion_basics.h");
     const install_shared = b.addInstallArtifact(shared, .{});
     const install_static = b.addInstallArtifact(static, .{});
     const native_step = b.step("native", "Build the C core as a shared and a static library");
@@ -105,6 +106,7 @@ pub fn build(b: *std.Build) void {
     // checks). Part of `zig build test`.
     const c_test_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_test_mod.addIncludePath(b.path("Code/Foundation/Threading"));
+    useFoundation(b, c_test_mod);
     c_test_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/Threading/native_c.c"), .flags = &c_flags });
     c_test_mod.linkLibrary(b.addLibrary(.{ .name = "fluxion_jobs_checked", .linkage = .static, .root_module = cModule(b, target, optimize, false) }));
     const c_tests = b.addExecutable(.{ .name = "fluxion-jobs-c-tests", .root_module = c_test_mod });
@@ -118,6 +120,7 @@ pub fn build(b: *std.Build) void {
     // many rounds as asked.
     const stress_mod = b.createModule(.{ .target = target, .optimize = bench_optimize, .link_libc = true });
     stress_mod.addIncludePath(b.path("Code/Foundation/Threading"));
+    useFoundation(b, stress_mod);
     stress_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/Threading/native_c.c"), .flags = &(c_flags ++ [_][]const u8{"-DFXJ_STRESS_ONLY"}) });
     stress_mod.linkLibrary(b.addLibrary(.{ .name = "fluxion_jobs_stress", .linkage = .static, .root_module = cModule(b, target, bench_optimize, false) }));
     const stress = b.addExecutable(.{ .name = "fluxion-jobs-stress", .root_module = stress_mod });
@@ -183,6 +186,7 @@ fn library(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
 /// The C core, compiled into a Zig module.
 fn addCore(b: *std.Build, mod: *std.Build.Module) void {
     mod.addIncludePath(b.path("Code/Foundation/Threading"));
+    useFoundation(b, mod);
     mod.addCSourceFile(.{ .file = b.path("Code/Foundation/Threading/Implementation/fluxion_jobs.c"), .flags = &c_flags });
 }
 
@@ -190,9 +194,18 @@ fn addCore(b: *std.Build, mod: *std.Build.Module) void {
 fn cModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, shared: bool) *std.Build.Module {
     const m = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = target.result.os.tag != .freestanding, .pic = true });
     m.addIncludePath(b.path("Code/Foundation/Threading"));
+    useFoundation(b, m);
     m.addCSourceFile(.{
         .file = b.path("Code/Foundation/Threading/Implementation/fluxion_jobs.c"),
-        .flags = if (shared) &(c_flags ++ [_][]const u8{ "-DFXJ_SHARED", "-DFXJ_BUILD" }) else &c_flags,
+        .flags = if (shared) &(c_flags ++ [_][]const u8{ "-DFX_JOBS_SHARED", "-DFX_JOBS_BUILD" }) else &c_flags,
     });
     return m;
+}
+
+/// The Fluxion Foundation's headers: fluxion_basics.h, which the C header
+/// includes, and fluxion_test.h, which the C tests do.
+fn useFoundation(b: *std.Build, m: anytype) void {
+    const foundation = b.dependency("fluxion_foundation", .{});
+    m.addIncludePath(foundation.path("Code/Foundation/Basics"));
+    m.addIncludePath(foundation.path("Code/Foundation/Testing"));
 }
