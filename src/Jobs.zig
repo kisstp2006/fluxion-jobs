@@ -33,8 +33,9 @@
 //! - the same code, the same jobs, the same handles as on a machine with
 //! sixteen cores.
 //!
-//! Underneath is the C core (`native/fluxion_jobs.c`, the same one C, C# and
-//! C3 use): lock-free slots and ready queue, workers that spin briefly before
+//! Underneath is the C core
+//! (`Code/Foundation/Threading/Implementation/fluxion_jobs.c`, the same one C,
+//! C# and C3 use): lock-free slots and ready queue, workers that spin briefly before
 //! they sleep and are woken only as many at a time as there is work for, and
 //! a waiter woken only by the job it waits on. With an `Io` the workers are
 //! the C core's own threads; the `Io` says "threads may be used here", and

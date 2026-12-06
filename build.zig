@@ -93,7 +93,7 @@ pub fn build(b: *std.Build) void {
     const core_optimize: std.lang.Optimize = if (optimize == .debug) .fast else optimize;
     const static = b.addLibrary(.{ .name = "fluxion_jobs_static", .linkage = .static, .root_module = cModule(b, target, core_optimize, false) });
     const shared = b.addLibrary(.{ .name = "fluxion_jobs", .linkage = .dynamic, .root_module = cModule(b, target, core_optimize, true) });
-    shared.installHeader(b.path("include/fluxion_jobs.h"), "fluxion_jobs.h");
+    shared.installHeader(b.path("Code/Foundation/Threading/fluxion_jobs.h"), "fluxion_jobs.h");
     const install_shared = b.addInstallArtifact(shared, .{});
     const install_static = b.addInstallArtifact(static, .{});
     const native_step = b.step("native", "Build the C core as a shared and a static library");
@@ -104,8 +104,8 @@ pub fn build(b: *std.Build) void {
     // against the core built as asked (a debug build: with its sanitizer
     // checks). Part of `zig build test`.
     const c_test_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    c_test_mod.addIncludePath(b.path("include"));
-    c_test_mod.addCSourceFile(.{ .file = b.path("tests/native_c.c"), .flags = &c_flags });
+    c_test_mod.addIncludePath(b.path("Code/Foundation/Threading"));
+    c_test_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/Threading/native_c.c"), .flags = &c_flags });
     c_test_mod.linkLibrary(b.addLibrary(.{ .name = "fluxion_jobs_checked", .linkage = .static, .root_module = cModule(b, target, optimize, false) }));
     const c_tests = b.addExecutable(.{ .name = "fluxion-jobs-c-tests", .root_module = c_test_mod });
     const run_c_tests = b.addRunArtifact(c_tests);
@@ -117,8 +117,8 @@ pub fn build(b: *std.Build) void {
     // zig build stress [-- rounds]: the stress loops alone, optimised, for as
     // many rounds as asked.
     const stress_mod = b.createModule(.{ .target = target, .optimize = bench_optimize, .link_libc = true });
-    stress_mod.addIncludePath(b.path("include"));
-    stress_mod.addCSourceFile(.{ .file = b.path("tests/native_c.c"), .flags = &(c_flags ++ [_][]const u8{"-DFXJ_STRESS_ONLY"}) });
+    stress_mod.addIncludePath(b.path("Code/Foundation/Threading"));
+    stress_mod.addCSourceFile(.{ .file = b.path("UnitTests/FoundationTest/Threading/native_c.c"), .flags = &(c_flags ++ [_][]const u8{"-DFXJ_STRESS_ONLY"}) });
     stress_mod.linkLibrary(b.addLibrary(.{ .name = "fluxion_jobs_stress", .linkage = .static, .root_module = cModule(b, target, bench_optimize, false) }));
     const stress = b.addExecutable(.{ .name = "fluxion-jobs-stress", .root_module = stress_mod });
     const run_stress = b.addRunArtifact(stress);
@@ -129,7 +129,7 @@ pub fn build(b: *std.Build) void {
     // run against it (.NET 10).
     const dotnet = b.option([]const u8, "dotnet", "Path to the .NET SDK executable") orelse "dotnet";
     const managed = b.addSystemCommand(&.{ dotnet, "run", "--project" });
-    managed.addFileArg(b.path("managed/Fluxion.Jobs.Tests/Fluxion.Jobs.Tests.csproj"));
+    managed.addFileArg(b.path("UnitTests/FoundationTest/Threading/Fluxion.Jobs.Tests/Fluxion.Jobs.Tests.csproj"));
     managed.addArgs(&.{ "--configuration", "Release" });
     managed.addDirectoryArg2(.{ .relative = .{ .base = if (target.result.os.tag == .windows) .install_bin else .install_lib } }, .{ .prefix = "--property:FluxionJobsNativeDir=" });
     managed.step.dependOn(&install_shared.step);
@@ -139,8 +139,8 @@ pub fn build(b: *std.Build) void {
     // library. c3c is looked for on PATH unless -Dc3c says where.
     const c3c = b.option([]const u8, "c3c", "Path to the C3 compiler (c3c)") orelse "c3c";
     const c3 = b.addSystemCommand(&.{ c3c, "compile-test", "--test-quiet" });
-    c3.addFileArg2(b.path("c3/fluxion_jobs.c3"), .{ .make_absolute = true });
-    c3.addFileArg2(b.path("c3/tests/jobs_test.c3"), .{ .make_absolute = true });
+    c3.addFileArg2(b.path("Code/Foundation/Threading/C3/fluxion_jobs.c3"), .{ .make_absolute = true });
+    c3.addFileArg2(b.path("UnitTests/FoundationTest/Threading/jobs_test.c3"), .{ .make_absolute = true });
     c3.addArg("-l");
     c3.addFileArg2(static.getEmittedBin(), .{ .make_absolute = true });
     c3.addArg("--obj-out");
@@ -182,16 +182,16 @@ fn library(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.O
 
 /// The C core, compiled into a Zig module.
 fn addCore(b: *std.Build, mod: *std.Build.Module) void {
-    mod.addIncludePath(b.path("include"));
-    mod.addCSourceFile(.{ .file = b.path("native/fluxion_jobs.c"), .flags = &c_flags });
+    mod.addIncludePath(b.path("Code/Foundation/Threading"));
+    mod.addCSourceFile(.{ .file = b.path("Code/Foundation/Threading/Implementation/fluxion_jobs.c"), .flags = &c_flags });
 }
 
 /// The C core on its own: for a shared library, its API exported.
 fn cModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, shared: bool) *std.Build.Module {
     const m = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = target.result.os.tag != .freestanding, .pic = true });
-    m.addIncludePath(b.path("include"));
+    m.addIncludePath(b.path("Code/Foundation/Threading"));
     m.addCSourceFile(.{
-        .file = b.path("native/fluxion_jobs.c"),
+        .file = b.path("Code/Foundation/Threading/Implementation/fluxion_jobs.c"),
         .flags = if (shared) &(c_flags ++ [_][]const u8{ "-DFXJ_SHARED", "-DFXJ_BUILD" }) else &c_flags,
     });
     return m;

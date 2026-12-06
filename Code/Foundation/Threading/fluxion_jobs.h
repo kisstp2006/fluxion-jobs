@@ -4,7 +4,7 @@
 
 /* Fluxion Jobs - work, handed out and waited for.
  *
- * C11, one translation unit (native/fluxion_jobs.c). Nothing global: every
+ * C11, one translation unit (Implementation/fluxion_jobs.c). Nothing global: every
  * piece of state lives in the scheduler the caller made, and the memory for
  * it comes from the caller's allocator (or the C library's, if none is given
  * and there is one).
@@ -43,16 +43,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(_WIN32) && defined(FXJ_SHARED)
-# if defined(FXJ_BUILD)
-#  define FXJ_API __declspec(dllexport)
+#if defined(_WIN32) && defined(FX_JOBS_SHARED)
+# if defined(FX_JOBS_BUILD)
+#  define FX_JOBS_API __declspec(dllexport)
 # else
-#  define FXJ_API __declspec(dllimport)
+#  define FX_JOBS_API __declspec(dllimport)
 # endif
 #elif defined(__GNUC__)
-# define FXJ_API __attribute__((visibility("default")))
+# define FX_JOBS_API __attribute__((visibility("default")))
 #else
-# define FXJ_API
+# define FX_JOBS_API
 #endif
 
 #ifdef __cplusplus
@@ -131,58 +131,58 @@ typedef struct fxj_options {
 
 /* The defaults: FXJ_WORKERS_AUTO, 4096 jobs, 8192 edges, thread-safe, the
  * C library's allocator. */
-FXJ_API void fxj_options_init(fxj_options *options);
+FX_JOBS_API void fxj_options_init(fxj_options *options);
 
 typedef struct fxj_jobs fxj_jobs;
 
-FXJ_API uint32_t fxj_abi_version(void);
+FX_JOBS_API uint32_t fxj_abi_version(void);
 /* Whether this build can run worker threads at all. */
-FXJ_API int fxj_threads_available(void);
+FX_JOBS_API int fxj_threads_available(void);
 /* Logical processors, at least 1. */
-FXJ_API uint32_t fxj_cpu_count(void);
+FX_JOBS_API uint32_t fxj_cpu_count(void);
 
 /* Make a scheduler. Its workers start with the first spawn. */
-FXJ_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out);
+FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out);
 /* Run every job still in flight, stop the workers, give the memory back.
  * Nothing else may be using the scheduler. NULL is fine. */
-FXJ_API void fxj_destroy(fxj_jobs *jobs);
+FX_JOBS_API void fxj_destroy(fxj_jobs *jobs);
 
 /* How many workers there are, or will be once the first job is spawned. */
-FXJ_API uint32_t fxj_worker_count(const fxj_jobs *jobs);
+FX_JOBS_API uint32_t fxj_worker_count(const fxj_jobs *jobs);
 
 /* Run fn(copy of payload) on some thread, some time from now. `size` bytes
  * of `payload` are copied (at most FXJ_PAYLOAD_SIZE; 0 and NULL is fine). */
-FXJ_API fxj_status fxj_spawn(fxj_jobs *jobs, fxj_fn fn, const void *payload, size_t size, fxj_handle *out);
+FX_JOBS_API fxj_status fxj_spawn(fxj_jobs *jobs, fxj_fn fn, const void *payload, size_t size, fxj_handle *out);
 /* Like fxj_spawn, but the job does not start until every job in `after`
  * has finished. Handles to jobs already done, and FXJ_HANDLE_NONE, cost
  * nothing. On failure nothing was spawned and no edge is held. */
-FXJ_API fxj_status fxj_spawn_after(fxj_jobs *jobs, const fxj_handle *after, size_t after_count, fxj_fn fn,
+FX_JOBS_API fxj_status fxj_spawn_after(fxj_jobs *jobs, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                    const void *payload, size_t size, fxj_handle *out);
 
 /* Has this job finished? True of FXJ_HANDLE_NONE. */
-FXJ_API int fxj_is_done(const fxj_jobs *jobs, fxj_handle handle);
+FX_JOBS_API int fxj_is_done(const fxj_jobs *jobs, fxj_handle handle);
 /* Jobs spawned and not yet finished. */
-FXJ_API uint32_t fxj_pending(const fxj_jobs *jobs);
+FX_JOBS_API uint32_t fxj_pending(const fxj_jobs *jobs);
 
 /* Block until `handle` is done, running other jobs meanwhile.
  * FXJ_DEADLOCK where nothing could ever finish it: no other thread may run
  * jobs and there is nothing ready here - a job waiting on itself. */
-FXJ_API fxj_status fxj_wait(fxj_jobs *jobs, fxj_handle handle);
+FX_JOBS_API fxj_status fxj_wait(fxj_jobs *jobs, fxj_handle handle);
 /* Block until every job spawned so far is done, running them meanwhile.
  * FXJ_DEADLOCK on a dependency cycle with no other thread to blame. */
-FXJ_API fxj_status fxj_wait_all(fxj_jobs *jobs);
+FX_JOBS_API fxj_status fxj_wait_all(fxj_jobs *jobs);
 
 /* Run one ready job on this thread, if there is one: 1 if one ran. */
-FXJ_API int fxj_run_one(fxj_jobs *jobs);
+FX_JOBS_API int fxj_run_one(fxj_jobs *jobs);
 /* Run up to `limit` ready jobs on this thread; how many ran. */
-FXJ_API size_t fxj_run_up_to(fxj_jobs *jobs, size_t limit);
+FX_JOBS_API size_t fxj_run_up_to(fxj_jobs *jobs, size_t limit);
 
 /* fn(context, begin, end) for consecutive chunks of [0, count) at most
  * `chunk` long (0 counts as 1), in parallel, returning when all have run.
  * The calling thread runs chunks too. With no workers, or one chunk, they
  * all run here, in order. Never fails: with no slot free for a helper the
  * caller does the work itself. */
-FXJ_API void fxj_for_each(fxj_jobs *jobs, size_t count, size_t chunk, fxj_range_fn fn, void *context);
+FX_JOBS_API void fxj_for_each(fxj_jobs *jobs, size_t count, size_t chunk, fxj_range_fn fn, void *context);
 
 #ifdef __cplusplus
 }

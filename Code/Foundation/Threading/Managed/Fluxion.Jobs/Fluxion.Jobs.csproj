@@ -9,10 +9,10 @@
     <PackageId>Fluxion.Jobs</PackageId>
     <Version>0.3.0</Version>
     <Description>C# API for the Fluxion Jobs C core: a job scheduler with dependencies, fork and join, and workers that the caller may do without.</Description>
-    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/runtimes</FluxionJobsRuntimeDir>
+    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../../../zig-out/runtimes</FluxionJobsRuntimeDir>
     <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == '' and '$(RuntimeIdentifier)' != '' and Exists('$(FluxionJobsRuntimeDir)/$(RuntimeIdentifier)/native')">$(FluxionJobsRuntimeDir)/$(RuntimeIdentifier)/native</FluxionJobsNativeDir>
-    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../zig-out/bin</FluxionJobsNativeDir>
-    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == ''">$(MSBuildThisFileDirectory)../../zig-out/lib</FluxionJobsNativeDir>
+    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)../../../../../zig-out/bin</FluxionJobsNativeDir>
+    <FluxionJobsNativeDir Condition="'$(FluxionJobsNativeDir)' == ''">$(MSBuildThisFileDirectory)../../../../../zig-out/lib</FluxionJobsNativeDir>
     <!-- A relative one is where the build was started from, as `zig build test-managed` passes it. -->
     <_FluxionJobsNativeDir>$(FluxionJobsNativeDir)</_FluxionJobsNativeDir>
     <_FluxionJobsNativeDir Condition="!$([System.IO.Path]::IsPathRooted('$(FluxionJobsNativeDir)'))">$([System.IO.Path]::Combine('$(MSBuildStartupDirectory)', '$(FluxionJobsNativeDir)'))</_FluxionJobsNativeDir>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSL-1.0
 <*
  Fluxion Jobs for C3: a job scheduler with dependencies, through its C core
- (include/fluxion_jobs.h). Link the static library (`zig build native` ->
+ (../fluxion_jobs.h). Link the static library (`zig build native` ->
  zig-out/lib/fluxion_jobs_static.lib or libfluxion_jobs_static.a) or the
  shared one.
 
@@ -9,7 +9,7 @@
  are copied into the scheduler; it may wait on other jobs before it starts:
 
  ```c3
- import fluxion::jobs;
+ import fluxion::foundation::jobs;
 
  jobs::Jobs js = jobs::create()!;
  defer js.destroy();
@@ -24,7 +24,7 @@
  Every fallible function returns an Optional whose excuse names what the C
  core said: `jobs::TOO_MANY_JOBS`, `jobs::DEADLOCK` and the rest.
 *>
-module fluxion::jobs;
+module fluxion::foundation::jobs;
 
 // ------------------------------------------------------------------- C ABI
 

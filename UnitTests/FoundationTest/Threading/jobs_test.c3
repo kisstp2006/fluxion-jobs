@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSL-1.0
 // The C3 module against the C core. Run with `zig build test-c3 -Dc3c=<path to c3c>`.
-module fluxion::jobs::tests;
-import fluxion::jobs;
+module fluxion::foundation::jobs::tests;
+import fluxion::foundation::jobs;
 import std::core::test;
 import std::atomic;
 

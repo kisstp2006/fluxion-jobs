@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: BSL-1.0 */
 
-/* Fluxion Jobs, the C core. See include/fluxion_jobs.h for the API.
+/* Fluxion Jobs, the C core. See ../fluxion_jobs.h for the API.
  *
  * How it is put together:
  *
@@ -347,7 +347,7 @@ static bool spin_more(const fxj_jobs *j, spinner *s) {
     return now_us(j) < s->until;
 }
 
-FXJ_API int fxj_threads_available(void) {
+FX_JOBS_API int fxj_threads_available(void) {
 #if defined(FXJ_NO_THREADS)
     return 0;
 #else
@@ -355,7 +355,7 @@ FXJ_API int fxj_threads_available(void) {
 #endif
 }
 
-FXJ_API uint32_t fxj_cpu_count(void) {
+FX_JOBS_API uint32_t fxj_cpu_count(void) {
 #if defined(FXJ_WIN32)
     DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
     return n ? (uint32_t)n : 1u;
@@ -367,7 +367,7 @@ FXJ_API uint32_t fxj_cpu_count(void) {
 #endif
 }
 
-FXJ_API uint32_t fxj_abi_version(void) { return FXJ_ABI_VERSION; }
+FX_JOBS_API uint32_t fxj_abi_version(void) { return FXJ_ABI_VERSION; }
 
 /* ------------------------------------------------------------------------
  * Atomics that are plain loads and stores for a scheduler of one thread
@@ -975,7 +975,7 @@ static void libc_free(void *context, void *memory, size_t size, size_t alignment
 }
 #endif
 
-FXJ_API void fxj_options_init(fxj_options *o) {
+FX_JOBS_API void fxj_options_init(fxj_options *o) {
     if (!o) return;
     o->workers = FXJ_WORKERS_AUTO;
     o->capacity = 4096;
@@ -1011,7 +1011,7 @@ static uint32_t pauses_per_microsecond(const fxj_jobs *j) {
 #endif
 }
 
-FXJ_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
+FX_JOBS_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
     if (!options || !out) return FXJ_INVALID_ARGUMENT;
     *out = NULL;
     if (options->capacity > (1u << 30) || options->edges >= END) return FXJ_INVALID_ARGUMENT;
@@ -1130,7 +1130,7 @@ FXJ_API fxj_status fxj_create(const fxj_options *options, fxj_jobs **out) {
     return FXJ_OK;
 }
 
-FXJ_API void fxj_destroy(fxj_jobs *j) {
+FX_JOBS_API void fxj_destroy(fxj_jobs *j) {
     if (!j) return;
     (void)fxj_wait_all(j);
 
@@ -1152,7 +1152,7 @@ FXJ_API void fxj_destroy(fxj_jobs *j) {
     allocator.free(allocator.context, j->block, j->block_size, CACHE_LINE);
 }
 
-FXJ_API uint32_t fxj_worker_count(const fxj_jobs *j) {
+FX_JOBS_API uint32_t fxj_worker_count(const fxj_jobs *j) {
     if (!j) return 0;
     if (atomic_load_explicit(&j->started, ACQUIRE)) return atomic_load_explicit(&j->thread_count, RELAXED);
     return j->workers_wanted;
@@ -1377,7 +1377,7 @@ static FXJ_INLINE bool spawn_alone_ok(const fxj_jobs *j, fxj_fn fn, const void *
     return j && !j->mt && fn && size <= FXJ_PAYLOAD_SIZE && (payload || !size);
 }
 
-FXJ_API fxj_status fxj_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
+FX_JOBS_API fxj_status fxj_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t after_count, fxj_fn fn,
                                    const void *payload, size_t size, fxj_handle *out) {
     if (spawn_alone_ok(j, fn, payload, size)) {
         if (after_count == 0) return alone_spawn(j, fn, payload, size, out);
@@ -1386,7 +1386,7 @@ FXJ_API fxj_status fxj_spawn_after(fxj_jobs *j, const fxj_handle *after, size_t 
     return spawn_general(j, after, after_count, fn, payload, size, out);
 }
 
-FXJ_API fxj_status fxj_spawn(fxj_jobs *j, fxj_fn fn, const void *payload, size_t size, fxj_handle *out) {
+FX_JOBS_API fxj_status fxj_spawn(fxj_jobs *j, fxj_fn fn, const void *payload, size_t size, fxj_handle *out) {
     if (spawn_alone_ok(j, fn, payload, size)) return alone_spawn(j, fn, payload, size, out);
     return spawn_general(j, NULL, 0, fn, payload, size, out);
 }
@@ -1417,12 +1417,12 @@ static uint32_t spawn_many(fxj_jobs *j, fxj_fn fn, const void *payload, size_t s
  * Asking and waiting
  * ------------------------------------------------------------------------ */
 
-FXJ_API int fxj_is_done(const fxj_jobs *j, fxj_handle h) {
+FX_JOBS_API int fxj_is_done(const fxj_jobs *j, fxj_handle h) {
     if (!j) return 1;
     return handle_done(j, h);
 }
 
-FXJ_API uint32_t fxj_pending(const fxj_jobs *j) {
+FX_JOBS_API uint32_t fxj_pending(const fxj_jobs *j) {
     if (!j) return 0;
     if (!j->mt) return LD(&j->tallies[0].spawned) - LD(&j->tallies[0].done);
     return live_jobs(j);
@@ -1435,7 +1435,7 @@ static inline bool all_done(fxj_jobs *j) {
 
 static FXJ_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h);
 
-FXJ_API fxj_status fxj_wait(fxj_jobs *j, fxj_handle h) {
+FX_JOBS_API fxj_status fxj_wait(fxj_jobs *j, fxj_handle h) {
     if (!j) return FXJ_INVALID_ARGUMENT;
     if (!j->mt) {
         for (;;) {
@@ -1480,7 +1480,7 @@ static FXJ_NOINLINE fxj_status wait_shared(fxj_jobs *j, fxj_handle h) {
 
 static FXJ_NOINLINE fxj_status wait_all_shared(fxj_jobs *j);
 
-FXJ_API fxj_status fxj_wait_all(fxj_jobs *j) {
+FX_JOBS_API fxj_status fxj_wait_all(fxj_jobs *j) {
     if (!j) return FXJ_INVALID_ARGUMENT;
     if (!j->mt) {
         for (;;) {
@@ -1518,7 +1518,7 @@ static FXJ_NOINLINE fxj_status wait_all_shared(fxj_jobs *j) {
     }
 }
 
-FXJ_API int fxj_run_one(fxj_jobs *j) {
+FX_JOBS_API int fxj_run_one(fxj_jobs *j) {
     if (!j) return 0;
     if (!j->mt) {
         uint32_t i = alone_take(j);
@@ -1537,7 +1537,7 @@ FXJ_API int fxj_run_one(fxj_jobs *j) {
     return 1;
 }
 
-FXJ_API size_t fxj_run_up_to(fxj_jobs *j, size_t limit) {
+FX_JOBS_API size_t fxj_run_up_to(fxj_jobs *j, size_t limit) {
     size_t ran = 0;
     while (ran < limit && fxj_run_one(j)) ran++;
     return ran;
@@ -1573,7 +1573,7 @@ static void range_helper(void *payload) {
     range_run(r);
 }
 
-FXJ_API void fxj_for_each(fxj_jobs *j, size_t count, size_t chunk, fxj_range_fn fn, void *context) {
+FX_JOBS_API void fxj_for_each(fxj_jobs *j, size_t count, size_t chunk, fxj_range_fn fn, void *context) {
     if (!j || !fn || count == 0) return;
     size_t grain = chunk ? chunk : 1;
     size_t chunks = count / grain + (count % grain != 0);

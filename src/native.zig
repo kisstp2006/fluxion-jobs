@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
-//! The C core's API, as `include/fluxion_jobs.h` declares it. The Zig API in
-//! `Jobs.zig` and `parallel.zig` is over this.
+//! The C core's API, as `Code/Foundation/Threading/fluxion_jobs.h` declares
+//! it. The Zig API in `Jobs.zig` and `parallel.zig` is over this.
 
 pub const abi_version = 1;
 pub const payload_size = 64;

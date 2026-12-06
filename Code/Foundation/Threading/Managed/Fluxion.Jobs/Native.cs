@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Fluxion.Jobs;
 
-/// <summary>The C core's API, as include/fluxion_jobs.h declares it.</summary>
+/// <summary>The C core's API, as Code/Foundation/Threading/fluxion_jobs.h declares it.</summary>
 internal static unsafe partial class Native
 {
     private const string Library = "fluxion_jobs";

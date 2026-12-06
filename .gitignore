@@ -56,3 +56,7 @@ vgcore.*
 ._*
 Thumbs.db
 desktop.ini
+
+# What c3c leaves wherever it is run by hand (`zig build test-c3` runs it
+# in the build cache instead).
+build/

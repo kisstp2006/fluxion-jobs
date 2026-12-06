@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == '' and Exists('$(MSBuildThisFileDirectory)../runtimes')">$(MSBuildThisFileDirectory)../runtimes</FluxionJobsRuntimeDir>
-    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../zig-out/runtimes</FluxionJobsRuntimeDir>
+    <FluxionJobsRuntimeDir Condition="'$(FluxionJobsRuntimeDir)' == ''">$(MSBuildThisFileDirectory)../../../../../../zig-out/runtimes</FluxionJobsRuntimeDir>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
     <AndroidNativeLibrary Include="$(FluxionJobsRuntimeDir)/android-arm64/native/libfluxion_jobs.so" Abi="arm64-v8a" Condition="Exists('$(FluxionJobsRuntimeDir)/android-arm64/native/libfluxion_jobs.so')" />

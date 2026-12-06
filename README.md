@@ -107,8 +107,8 @@ which is what `.io = null` on a second scheduler gives you.
 
 ## From C, from C#, and from C3
 
-The scheduler is the C core's work: `include/fluxion_jobs.h` and
-`native/fluxion_jobs.c`, C11, one translation unit, with Win32 threads on
+The scheduler is the C core's work: `Code/Foundation/Threading/fluxion_jobs.h` and
+`Code/Foundation/Threading/Implementation/fluxion_jobs.c`, C11, one translation unit, with Win32 threads on
 Windows, pthreads elsewhere, and nothing at all on wasm. It has no globals:
 everything is in the `fxj_jobs` that `fxj_create` makes, from the allocator
 the caller gives it (malloc where it gives none), in one block. The Zig API
@@ -136,7 +136,7 @@ there, a wait that nothing can end is `FXJ_DEADLOCK` instead of a hang.
 
 `zig build native` builds it as a shared library (`fluxion_jobs.dll`,
 `libfluxion_jobs.so`, `.dylib`) and a static one (`fluxion_jobs_static`), with
-the header. The C# binding in `managed/Fluxion.Jobs` loads the shared one:
+the header. The C# binding in `Code/Foundation/Threading/Managed/Fluxion.Jobs` loads the shared one:
 
 ```csharp
 using Fluxion.Jobs;
@@ -155,7 +155,8 @@ A job that throws does not take the scheduler down: its exception comes out
 of the next `Wait` or `WaitAll` as an `AggregateException`. A failed call
 throws `JobException`, whose `Status` is the core's.
 
-The C3 module is `c3/fluxion_jobs.c3`, `module fluxion::jobs`, linked against
+The C3 module is `Code/Foundation/Threading/C3/fluxion_jobs.c3`,
+`module fluxion::foundation::jobs`, linked against
 the static library; its memory comes from a C3 `Allocator` (`mem` unless
 told), and a status comes back as a fault:
 
@@ -168,6 +169,17 @@ jobs::Handle b = js.spawn_after({ a }, &assemble, (Assemble){ &material })!;
 js.wait(b)!;
 js.for_each(particles.len, 256, &step, &particles);  // fn void(Particle[]*, usz, usz)
 ```
+
+## Layout
+
+| Where | What |
+| --- | --- |
+| `Code/Foundation/Threading/` | The public C header (`fluxion_jobs.h`). |
+| `Code/Foundation/Threading/Implementation/` | The C core. |
+| `Code/Foundation/Threading/C3/` | The C3 module. |
+| `Code/Foundation/Threading/Managed/` | The C# binding (`Fluxion.Jobs`). |
+| `UnitTests/FoundationTest/Threading/` | The C, C3 and C# tests. |
+| `src/` | The Zig API over the C core, and its tests. |
 
 ## Install
 
@@ -218,8 +230,9 @@ a job, and a range of ten thousand covered exactly once. The browser build is
 part of `zig build test`, so a change that breaks the no-thread path fails
 here and not in a browser later.
 
-The C API has its own suite, from C (`tests/native_c.c`, also part of `zig
-build test`): every mode - single-threaded, thread-safe without workers, one,
+The C API has its own suite, from C
+(`UnitTests/FoundationTest/Threading/native_c.c`, also part of `zig build
+test`): every mode - single-threaded, thread-safe without workers, one,
 two and many workers, with and without spinning - and the stress loops, which
 run random dependency graphs from four spawning threads checking that nothing
 starts before what it waits on, nested spawns and `forEach` from inside jobs,
